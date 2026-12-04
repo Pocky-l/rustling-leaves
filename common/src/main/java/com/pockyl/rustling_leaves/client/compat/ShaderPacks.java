@@ -16,6 +16,7 @@ import java.lang.invoke.MethodType;
  */
 public final class ShaderPacks {
     private static final MethodHandle IN_USE;
+    private static final MethodHandle SHADOW_PASS;
     /** Iris' pipeline manager, its current pipeline and that pipeline's sun path rotation (not public API). */
     private static final MethodHandle PIPELINE;
     private static final MethodHandle SUN_PATH_ROTATION;
@@ -23,6 +24,7 @@ public final class ShaderPacks {
 
     static {
         MethodHandle inUse = null;
+        MethodHandle shadowPass = null;
         MethodHandle pipeline = null;
         MethodHandle sunPath = null;
         if (Platform.INSTANCE.isModLoaded("iris") || Platform.INSTANCE.isModLoaded("oculus")) {
@@ -31,8 +33,10 @@ public final class ShaderPacks {
                 Class<?> api = Class.forName("net.irisshaders.iris.api.v0.IrisApi");
                 Object instance = api.getMethod("getInstance").invoke(null);
                 inUse = lookup.findVirtual(api, "isShaderPackInUse", MethodType.methodType(boolean.class)).bindTo(instance);
+                shadowPass = lookup.findVirtual(api, "isRenderingShadowPass", MethodType.methodType(boolean.class)).bindTo(instance);
             } catch (ReflectiveOperationException | LinkageError | RuntimeException e) {
                 inUse = null;
+                shadowPass = null;
             }
             // Oculus 1.7 and later (package of Iris 1.7), then Oculus 1.6 and earlier.
             for (String root : new String[] {"net.irisshaders.iris", "net.coderbot.iris"}) {
@@ -52,6 +56,7 @@ public final class ShaderPacks {
             }
         }
         IN_USE = inUse;
+        SHADOW_PASS = shadowPass;
         PIPELINE = pipeline;
         SUN_PATH_ROTATION = sunPath;
     }
@@ -83,6 +88,18 @@ public final class ShaderPacks {
         }
         try {
             return (boolean) IN_USE.invokeExact();
+        } catch (Throwable e) {
+            return false;
+        }
+    }
+
+    /** Whether Iris (or Oculus) is drawing the active pack's shadow map right now. */
+    public static boolean renderingShadowPass() {
+        if (SHADOW_PASS == null) {
+            return false;
+        }
+        try {
+            return (boolean) SHADOW_PASS.invokeExact();
         } catch (Throwable e) {
             return false;
         }

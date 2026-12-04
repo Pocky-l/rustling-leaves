@@ -246,6 +246,12 @@ public final class LeafManager {
      * level pose stack: it holds the camera rotation and is the model-view matrix the terrain is drawn with.
      */
     public static void onRenderLevel(Camera camera, Frustum frustum, Matrix4f modelView, Matrix4f projection, float partialTick) {
+        // With Embeddium and Oculus the Forge stage event also fires while the pack's shadow map is drawn. The leaves stay
+        // out of it: a leaf floating on clear water cast a dark blot onto the bottom (Complementary), and every leaf was
+        // built and drawn twice a frame.
+        if (ShaderPacks.renderingShadowPass()) {
+            return;
+        }
         if (renderer != null) {
             renderer.render(camera, frustum, modelView, projection, partialTick);
         }

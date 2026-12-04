@@ -4,6 +4,11 @@ All notable changes to this mod are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.9.1+1.20.1] - 2026-12-04
+### Fixed
+- With a shader pack, leaves floating on clear water no longer cast a dark box onto the bottom, and each leaf is
+  drawn once a frame instead of twice.
+
 ## [2.9.0+1.20.1] - 2026-11-26
 Brings the Minecraft 1.20.1 version up to Rustling Leaves 2.9.0.
 
