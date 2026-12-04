@@ -1452,6 +1452,53 @@ public final class ModGameTests {
     }
 
     /** A floor and a flat crown of oak leaves under the ceiling of the box (open to the sky, for the heightmap). */
+    /**
+     * GH #7: a leaves block lying on the ground (a bush of a terrain mod, placed with WorldEdit) is no tree crown with
+     * air below it: its leaves come off its sides and never appear above it. Whirlwinds are off, they lift any leaf.
+     */
+    @GameTest(template = "box", skyAccess = true)
+    public static void groundBushShedsOnlyFromItself(GameTestHelper helper) {
+        floor(helper);
+        helper.setBlock(3, 1, 3, Blocks.OAK_LEAVES.defaultBlockState().setValue(LeavesBlock.PERSISTENT, true));
+        LeafSimulation sim = simulation(helper, 4096, LeafListener.NONE);
+        sim.settings().windStrength = 1.0F;
+        sim.settings().spawnRadius = 4;
+        sim.settings().placedLeaves = true;
+        SeasonCurve.clear(sim.settings());
+        int base = helper.absolutePos(BlockPos.ZERO).getY();
+        int[] count = new int[1];
+        int[] wrongStart = new int[1];
+        LeafSpawner spawner = new LeafSpawner(new TreeLeaves() {
+            @Override
+            public int color(BlockState state, Level level, BlockPos pos) {
+                count[0]++;
+                wrongStart[0] += pos.getY() - base == 1 ? 0 : 1;
+                return 0x00FF00;
+            }
+
+            @Override
+            public LeafShape shape(BlockState state) {
+                return LeafShape.BROAD;
+            }
+        });
+        BlockPos center = helper.absolutePos(new BlockPos(3, 1, 3));
+        double maxY = Double.NEGATIVE_INFINITY;
+        for (int t = 0; t < 600; t++) {
+            sim.tick(helper.getLevel(), center.getX() + 0.5, center.getY(), center.getZ() + 0.5);
+            spawner.tick(helper.getLevel(), sim, center.getX() + 0.5, center.getZ() + 0.5);
+            LeafPool pool = sim.pool();
+            for (int i = 0; i < pool.highWater(); i++) {
+                if (pool.state[i] != LeafPool.FREE) {
+                    maxY = Math.max(maxY, pool.y[i] - base);
+                }
+            }
+        }
+        helper.assertTrue(count[0] > 5, "only " + count[0] + " leaves came off the bush");
+        helper.assertTrue(wrongStart[0] == 0, wrongStart[0] + " of " + count[0] + " leaves started outside the bush");
+        helper.assertTrue(maxY <= 2.0 + EPSILON, "a leaf rose to " + maxY + " above a bush whose top is at 2");
+        helper.succeed();
+    }
+
     private static void canopy(GameTestHelper helper) {
         floor(helper);
         fill(helper, 0, 0, 6, 6, 5, Blocks.OAK_LEAVES.defaultBlockState().setValue(LeavesBlock.PERSISTENT, true));
