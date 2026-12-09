@@ -4,6 +4,12 @@ All notable changes to this mod are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.9.2+26.1.2] - 2026-12-09
+### Fixed
+- Fallen leaves keep the colour of their tree with packs that hide block break particles, such as
+  [No Block Break Particles](https://modrinth.com/resourcepack/no-block-break-particles): cherry and azalea leaves turned
+  grey.
+
 ## [2.9.0+26.1.2] - 2026-11-26
 ### Added
 - Every tree can have its own leaves: texture, colours, weight, glide, size, how often it sheds and how long they lie.
