@@ -4,6 +4,12 @@ All notable changes to this mod are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.9.2+1.20.1] - 2026-12-09
+### Fixed
+- Fallen leaves keep the colour of their tree with packs that hide block break particles, such as
+  [No Block Break Particles](https://modrinth.com/resourcepack/no-block-break-particles): cherry and azalea leaves turned
+  grey.
+
 ## [2.9.1+1.20.1] - 2026-12-04
 ### Fixed
 - With a shader pack, leaves floating on clear water no longer cast a dark box onto the bottom, and each leaf is
