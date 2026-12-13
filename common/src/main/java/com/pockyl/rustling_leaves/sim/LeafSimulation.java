@@ -53,6 +53,13 @@ public final class LeafSimulation {
     /** Strength of that pull, blocks per tick squared: a slow creep, not a rush. */
     private static final float MENISCUS_PULL = 0.0004F;
     /**
+     * Cell of the grid of floating leaves, blocks: about the reach of a leaf's neighbours, so a raft of thousands of
+     * small leaves costs a few cells per leaf instead of every leaf of the main grid's 2-block cells.
+     */
+    private static final double FLOAT_CELL = 0.5;
+    /** How far a floating neighbour may have moved since the grid was built this tick. */
+    private static final float FLOAT_DRIFT = 0.1F;
+    /**
      * How fast the drawn height of a leaf may move towards the waves of another mod, blocks per tick: faster than any
      * wave rises or falls, so a riding leaf follows it exactly, but a leaf that just landed or sank eases over.
      */
@@ -115,6 +122,8 @@ public final class LeafSimulation {
     private final LeafPool pool;
     private final LeafListener listener;
     private final SpatialGrid grid;
+    /** Only the floating leaves, on a finer grid: their neighbours are looked up every tick. */
+    private final SpatialGrid floatGrid;
     private final Terrain terrain = new Terrain();
     private final LitterField field;
     private final LitterDecay decay;
@@ -124,6 +133,13 @@ public final class LeafSimulation {
     private final FastRandom random = new FastRandom(System.nanoTime());
     private final LitterField.Pose pose = new LitterField.Pose();
     private final float[] air = new float[3];
+    /**
+     * The block of the floating leaf being moved when water fills it and nothing in it is solid ({@code openBlockX} is
+     * {@link Integer#MIN_VALUE} otherwise): every point of it is open water for {@link #openWater}.
+     */
+    private int openBlockX = Integer.MIN_VALUE;
+    private int openBlockY;
+    private int openBlockZ;
     private final double[] clear = new double[3];
     private final int[] direction = new int[1];
     private final LitterField.Spill spill = this::spill;
@@ -154,6 +170,7 @@ public final class LeafSimulation {
         this.listener = listener;
         pool = new LeafPool(capacity);
         grid = new SpatialGrid(capacity);
+        floatGrid = new SpatialGrid(capacity, FLOAT_CELL);
         field = new LitterField(settings, terrain);
         decay = new LitterDecay(settings, field, terrain, random, this::crumble);
     }
@@ -191,6 +208,7 @@ public final class LeafSimulation {
         tick++;
         wind.update(level, tick, settings, terrain, random, cameraX, cameraY, cameraZ);
         grid.rebuild(pool);
+        floatGrid.rebuild(pool, LeafPool.FLOATING);
     }
 
     /** Applies explosions and the wind to the litter, moves every leaf and lets piles settle. */
@@ -1070,7 +1088,8 @@ public final class LeafSimulation {
         float pushX = 0.0F;
         float pushZ = 0.0F;
         boolean calm = false;
-        grid.query(x - 0.6, z - 0.6, x + 0.6, z + 0.6, nearby);
+        float reach = radius + floatGrid.maxSize() * LEAF_RADIUS + MENISCUS_RANGE + FLOAT_DRIFT;
+        floatGrid.query(x - reach, z - reach, x + reach, z + reach, nearby);
         for (int n = 0; n < nearby.size(); n++) {
             int j = nearby.getInt(n);
             if (j == i || pool.state[j] != LeafPool.FLOATING) {
@@ -1103,6 +1122,12 @@ public final class LeafSimulation {
         // draws the leaf in; once it touches, it stops there (it never climbs out) and keeps its own size off the
         // edge, so leaves line up along banks and fan out in corners.
         double y = surface + 0.012;
+        int blockX = Mth.floor(x);
+        int blockZ = Mth.floor(z);
+        // Most probes and moves stay inside the leaf's own block: checked once, they need no lookups.
+        openBlockX = Mth.floor(y) == surfaceBlock && terrain.open(blockX, surfaceBlock, blockZ) ? blockX : Integer.MIN_VALUE;
+        openBlockY = surfaceBlock;
+        openBlockZ = blockZ;
         for (int side = 0; side < 4; side++) {
             float sx = side == 0 ? 1.0F : side == 1 ? -1.0F : 0.0F;
             float sz = side == 2 ? 1.0F : side == 3 ? -1.0F : 0.0F;
@@ -1142,6 +1167,7 @@ public final class LeafSimulation {
         } else {
             pool.vz[i] = 0.0F;
         }
+        openBlockX = Integer.MIN_VALUE;
         float height = wave(x, z);
         float slopeX = (wave(x + 0.2, z) - height) / 0.2F;
         float slopeZ = (wave(x, z + 0.2) - height) / 0.2F;
@@ -1187,8 +1213,13 @@ public final class LeafSimulation {
 
     /** Whether a floating leaf can be at (x, z): the water reaches up to this surface block there and nothing solid. */
     private boolean openWater(double x, double y, double z, int surfaceBlock) {
+        int bx = Mth.floor(x);
+        int bz = Mth.floor(z);
+        if (bx == openBlockX && bz == openBlockZ && surfaceBlock == openBlockY) {
+            return true;
+        }
         BlockPos.MutableBlockPos cursor = terrain.cursor();
-        cursor.set(Mth.floor(x), surfaceBlock, Mth.floor(z));
+        cursor.set(bx, surfaceBlock, bz);
         return level.getFluidState(cursor).is(FluidTags.WATER) && Double.isNaN(terrain.solidTop(x, y, z));
     }
 
