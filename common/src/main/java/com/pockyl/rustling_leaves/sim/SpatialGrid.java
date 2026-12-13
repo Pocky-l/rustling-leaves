@@ -10,17 +10,24 @@ import java.util.Arrays;
  * allocation). Turns "which leaves are near this entity / explosion" from a scan of every leaf into a few buckets.
  */
 final class SpatialGrid {
-    private static final double CELL = 2.0;
-    private static final double INV_CELL = 1.0 / CELL;
+    /** Indexes every leaf that is not free. */
+    static final int ALL = -1;
 
+    private final double invCell;
     private final int mask;
     private final int[] start;
     private final int[] entries;
     private final int[] bucketOf;
     private final int[] stamp;
     private int stampId;
+    private float maxSize;
 
     SpatialGrid(int capacity) {
+        this(capacity, 2.0);
+    }
+
+    SpatialGrid(int capacity, double cell) {
+        invCell = 1.0 / cell;
         int buckets = Integer.highestOneBit(Math.max(1024, capacity) - 1) << 1;
         mask = buckets - 1;
         start = new int[buckets + 1];
@@ -35,20 +42,29 @@ final class SpatialGrid {
     }
 
     void rebuild(LeafPool pool) {
+        rebuild(pool, ALL);
+    }
+
+    /** Indexes only the leaves in {@code state} ({@link #ALL}: every leaf that is not free). */
+    void rebuild(LeafPool pool, int state) {
         int buckets = mask + 1;
         Arrays.fill(start, 0);
         int highWater = pool.highWater();
         int total = 0;
+        float largest = 0.0F;
         for (int i = 0; i < highWater; i++) {
-            if (pool.state[i] == LeafPool.FREE) {
+            byte leafState = pool.state[i];
+            if (leafState == LeafPool.FREE || state != ALL && leafState != state) {
                 bucketOf[i] = -1;
                 continue;
             }
-            int bucket = bucket(Mth.floor(pool.x[i] * INV_CELL), Mth.floor(pool.z[i] * INV_CELL));
+            int bucket = bucket(Mth.floor(pool.x[i] * invCell), Mth.floor(pool.z[i] * invCell));
             bucketOf[i] = bucket;
             start[bucket]++;
             total++;
+            largest = Math.max(largest, pool.size[i]);
         }
+        maxSize = largest;
         // Inclusive prefix sums: start[b] is the end of bucket b; filling backwards moves it to the beginning.
         for (int b = 1; b < buckets; b++) {
             start[b] += start[b - 1];
@@ -72,10 +88,10 @@ final class SpatialGrid {
             Arrays.fill(stamp, 0);
             stampId = 1;
         }
-        int x0 = Mth.floor(minX * INV_CELL);
-        int z0 = Mth.floor(minZ * INV_CELL);
-        int x1 = Mth.floor(maxX * INV_CELL);
-        int z1 = Mth.floor(maxZ * INV_CELL);
+        int x0 = Mth.floor(minX * invCell);
+        int z0 = Mth.floor(minZ * invCell);
+        int x1 = Mth.floor(maxX * invCell);
+        int z1 = Mth.floor(maxZ * invCell);
         for (int cx = x0; cx <= x1; cx++) {
             for (int cz = z0; cz <= z1; cz++) {
                 int bucket = bucket(cx, cz);
@@ -88,5 +104,10 @@ final class SpatialGrid {
                 }
             }
         }
+    }
+
+    /** Size of the largest leaf indexed by the last rebuild (0 when it indexed none). */
+    float maxSize() {
+        return maxSize;
     }
 }

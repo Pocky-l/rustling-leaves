@@ -111,6 +111,7 @@ public final class ModGameTests {
         test("floating_leaves_drift_together", ModGameTests::floatingLeavesDriftTogether, BOX);
         test("water_pouring_onto_a_leaf_sinks_it", ModGameTests::waterPouringOntoALeafSinksIt, BOX);
         test("floating_leaves_stay_on_the_water_and_settle", ModGameTests::floatingLeavesStayOnTheWaterAndSettle, BOX);
+        test("crowded_raft_spreads_out", ModGameTests::crowdedRaftSpreadsOut, BOX);
         test("leaf_burns_in_lava", ModGameTests::leafBurnsInLava, BOX);
         test("pile_surface_stays_level_at_a_slab", ModGameTests::pileSurfaceStaysLevelAtASlab, BOX);
         test("pile_slumps_to_its_angle_of_repose", ModGameTests::pileSlumpsToItsAngleOfRepose, BOX);
@@ -677,6 +678,30 @@ public final class ModGameTests {
         }
         helper.assertTrue(sim.field().total() == 0, "leaves climbed onto the shore");
         helper.assertTrue(speed / leaves.length < 0.002, "the leaves did not settle down: mean speed " + speed / leaves.length);
+        helper.succeed();
+    }
+
+    public static void crowdedRaftSpreadsOut(GameTestHelper helper) {
+        floor(helper);
+        fill(helper, 0, 0, 6, 6, 1, Blocks.STONE.defaultBlockState());
+        fill(helper, 1, 1, 5, 5, 1, Blocks.WATER.defaultBlockState());
+        LeafSimulation sim = simulation(helper, 1024, LeafListener.NONE);
+        // Hundreds of leaves dropped 0.1 apart, closer than they touch (0.16 for these sizes): every leaf must find its
+        // neighbours among the others on the water to push them off.
+        int[] leaves = new int[24 * 24];
+        for (int n = 0; n < leaves.length; n++) {
+            leaves[n] = spawn(sim, helper, 2.35 + (n % 24) * 0.1, 1.88, 2.35 + (n / 24) * 0.1);
+        }
+        run(sim, helper, 300);
+        LeafPool pool = sim.pool();
+        double closest = Double.MAX_VALUE;
+        for (int a = 0; a < leaves.length; a++) {
+            helper.assertTrue(pool.state[leaves[a]] == LeafPool.FLOATING, "a leaf left the water (state " + pool.state[leaves[a]] + ")");
+            for (int b = a + 1; b < leaves.length; b++) {
+                closest = Math.min(closest, Math.hypot(pool.x[leaves[a]] - pool.x[leaves[b]], pool.z[leaves[a]] - pool.z[leaves[b]]));
+            }
+        }
+        helper.assertTrue(closest > 0.12, "floating leaves still overlap: two are " + closest + " apart");
         helper.succeed();
     }
 
