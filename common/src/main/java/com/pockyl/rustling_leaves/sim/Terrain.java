@@ -62,6 +62,13 @@ final class Terrain {
         return Double.NaN;
     }
 
+    /** Whether no point of the block is solid for leaves (air, foliage or a block without collision boxes). */
+    boolean open(int x, int y, int z) {
+        cursor.set(x, y, z);
+        BlockState state = level.getBlockState(cursor);
+        return state.isAir() || state.is(BlockTags.LEAVES) || boxes(state).length == 0;
+    }
+
     /** Whether the point is inside a block that fills its whole space (leaves there are smothered). */
     boolean insideFullBlock(double x, double y, double z) {
         cursor.set(Mth.floor(x), Mth.floor(y), Mth.floor(z));

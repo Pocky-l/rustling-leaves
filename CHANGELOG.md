@@ -4,6 +4,10 @@ All notable changes to this mod are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.9.3+1.20.1] - 2026-12-13
+### Fixed
+- Leaves floating on water no longer slow the game down when a pond or river fills up with them.
+
 ## [2.9.2+1.20.1] - 2026-12-09
 ### Fixed
 - Fallen leaves keep the colour of their tree with packs that hide block break particles, such as
