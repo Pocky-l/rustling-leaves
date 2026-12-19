@@ -9,9 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Minecraft 26.4.1 on NeoForge and Fabric. On Fabric it needs Fabric API and Forge Config API Port for 26.4.
 
 ### Changed
-- On servers, the fallen leaves of each world are kept apart by the world spawn: Minecraft 26.4 no longer tells the
-  game the world seed. Leaves saved on a server by an older version start afresh once, and so do they after the world
-  spawn is moved.
+- On servers, each world's fallen leaves are kept apart by its spawn: 26.4 no longer sends the seed. Leaves saved on a
+  server start afresh once, and again if the world spawn moves.
 
 ### Known limits
 - Not tested with shader packs (Iris) on 26.4.1 yet.
