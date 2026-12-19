@@ -424,7 +424,7 @@ public final class LitterField {
             if (total == 0.0) {
                 continue;
             }
-            int moves = Mth.clamp((int) (worst / (2 * LAYER)), 1, n);
+            int moves = Math.clamp((int) (worst / (2 * LAYER)), 1, n);
             boolean moved = false;
             for (int d = 0; d < 8; d++) {
                 if (slideExcess[d] == 0.0) {
@@ -466,7 +466,7 @@ public final class LitterField {
     }
 
     private static long quantize(float value, float min, float max) {
-        return Mth.clamp(Math.round((value - min) / (max - min) * 1023.0F), 0, 1023);
+        return Math.clamp(Math.round((value - min) / (max - min) * 1023.0F), 0, 1023);
     }
 
     private static float dequantize(long bits, float min, float max) {
@@ -531,16 +531,16 @@ public final class LitterField {
         int self = index(cellX, cellZ);
         double base = chunk.base[self];
         double top = base + chunk.count[self] * LAYER;
-        float fx = Mth.clamp(offX, 0.0F, 1.0F);
-        float fz = Mth.clamp(offZ, 0.0F, 1.0F);
+        float fx = Math.clamp(offX, 0.0F, 1.0F);
+        float fz = Math.clamp(offZ, 0.0F, 1.0F);
         double h00 = cornerHeight(cellX, cellZ, base, top);
         double h10 = cornerHeight(cellX + 1, cellZ, base, top);
         double h01 = cornerHeight(cellX, cellZ + 1, base, top);
         double h11 = cornerHeight(cellX + 1, cellZ + 1, base, top);
         double surface = Mth.lerp(fz, Mth.lerp(fx, h00, h10), Mth.lerp(fx, h01, h11)) - SURFACE_DROP;
         out.y = surface + 0.006 - depth * 0.009 + (unit(hash, 50) - 0.5F) * 0.006;
-        float gradX = (float) Mth.clamp(((h10 - h00) * (1.0F - fz) + (h11 - h01) * fz) / CELL, -1.5, 1.5);
-        float gradZ = (float) Mth.clamp(((h01 - h00) * (1.0F - fx) + (h11 - h10) * fx) / CELL, -1.5, 1.5);
+        float gradX = (float) Math.clamp(((h10 - h00) * (1.0F - fz) + (h11 - h01) * fz) / CELL, -1.5, 1.5);
+        float gradZ = (float) Math.clamp(((h01 - h00) * (1.0F - fx) + (h11 - h10) * fx) / CELL, -1.5, 1.5);
         float sin = Mth.sin(out.yaw);
         float cos = Mth.cos(out.yaw);
         long tilt = LeafPalette.hash(cellZ, depth, cellX);
@@ -607,8 +607,8 @@ public final class LitterField {
         double west = slopeNeighbor(cellX - 1, cellZ, chunk.base[i], self);
         double south = slopeNeighbor(cellX, cellZ + 1, chunk.base[i], self);
         double north = slopeNeighbor(cellX, cellZ - 1, chunk.base[i], self);
-        float gradX = (float) Mth.clamp((east - west) / (2 * CELL), -1.2, 1.2);
-        float gradZ = (float) Mth.clamp((south - north) / (2 * CELL), -1.2, 1.2);
+        float gradX = (float) Math.clamp((east - west) / (2 * CELL), -1.2, 1.2);
+        float gradZ = (float) Math.clamp((south - north) / (2 * CELL), -1.2, 1.2);
         float sin = Mth.sin(yaw);
         float cos = Mth.cos(yaw);
         long hash = LeafPalette.hash(cellZ, layer, cellX);

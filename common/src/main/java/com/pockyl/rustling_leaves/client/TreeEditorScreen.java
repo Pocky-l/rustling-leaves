@@ -2,6 +2,7 @@ package com.pockyl.rustling_leaves.client;
 
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.gui.GuiPipeline;
 import net.minecraft.client.gui.components.AbstractSliderButton;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.CycleButton;
@@ -10,7 +11,6 @@ import net.minecraft.client.gui.components.ObjectSelectionList;
 import net.minecraft.client.gui.components.Tooltip;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.input.MouseButtonEvent;
-import net.minecraft.client.renderer.RenderPipelines;
 import net.minecraft.client.renderer.texture.TextureAtlas;
 import net.minecraft.data.AtlasIds;
 import net.minecraft.client.renderer.texture.TextureAtlasSprite;
@@ -262,21 +262,21 @@ public final class TreeEditorScreen extends Screen {
     }
 
     @Override
-    public void extractRenderState(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
-        super.extractRenderState(graphics, mouseX, mouseY, partialTick);
+    public void extractRenderState(GuiGraphicsExtractor graphics) {
+        super.extractRenderState(graphics);
         graphics.text(font, title, 6, 6, 0xFFFFFFFF);
         int x = panelX();
         Block block = block(key);
         ItemStack icon = block != null ? new ItemStack(block.asItem()) : new ItemStack(Items.OAK_SAPLING);
         graphics.item(icon, x, 14);
         graphics.text(font, name(key), x + 20, 18, 0xFFFFFFFF);
-        preview.render(graphics, x, 34, panelWidth(), PREVIEW_HEIGHT, partialTick, block);
+        preview.render(graphics, x, 34, panelWidth(), PREVIEW_HEIGHT, graphics.partialTicks(), block);
     }
 
     @Override
-    public void extractBackground(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
+    public void extractBackground(GuiGraphicsExtractor graphics) {
         if (minecraft.level == null) {
-            super.extractBackground(graphics, mouseX, mouseY, partialTick);
+            super.extractBackground(graphics);
             return;
         }
         // No blur: the trees behind the screen show the changes as they are made.
@@ -307,7 +307,7 @@ public final class TreeEditorScreen extends Screen {
 
         Slider(int x, int y, int w, String name, double min, double max, double value, DoubleFunction<String> format,
                 DoubleConsumer set) {
-            super(x, y, w, 20, Component.empty(), (Mth.clamp(value, min, max) - min) / (max - min));
+            super(x, y, w, 20, Component.empty(), (Math.clamp(value, min, max) - min) / (max - min));
             this.name = name;
             this.min = min;
             this.max = max;
@@ -391,7 +391,7 @@ public final class TreeEditorScreen extends Screen {
             }
 
             @Override
-            public void extractContent(GuiGraphicsExtractor graphics, int mouseX, int mouseY, boolean hovering, float partialTick) {
+            public void extractContent(GuiGraphicsExtractor graphics, boolean hovering) {
                 int left = getContentX();
                 int top = getContentY();
                 int w = getContentWidth();
@@ -506,7 +506,7 @@ public final class TreeEditorScreen extends Screen {
         }
 
         private void blit(GuiGraphicsExtractor graphics, int bx, int by, int bw, int bh, TextureAtlasSprite sprite, int rgb) {
-            graphics.blitSprite(RenderPipelines.GUI_TEXTURED, sprite, bx, by, bw, bh, 0xFF000000 | rgb);
+            graphics.blitSprite(GuiPipeline.TEXTURED, sprite, bx, by, bw, bh, 0xFF000000 | rgb);
         }
     }
 }

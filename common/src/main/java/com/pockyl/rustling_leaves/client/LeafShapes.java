@@ -2,7 +2,6 @@ package com.pockyl.rustling_leaves.client;
 
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.Identifier;
-import net.minecraft.util.Mth;
 import net.minecraft.world.level.block.Block;
 
 import com.pockyl.rustling_leaves.RustlingLeaves;
@@ -93,7 +92,7 @@ final class LeafShapes {
             return sprite;
         }
         int s = leafShape.ordinal();
-        return OLD_FIRST[s] + Mth.clamp(sprite - leafShape.firstSprite, 0, OLD_VARIANTS[s] - 1);
+        return OLD_FIRST[s] + Math.clamp(sprite - leafShape.firstSprite, 0, OLD_VARIANTS[s] - 1);
     }
 
     /** The kind of tree of a leaves block ({@link TreeKinds}), keyed by its block id. */

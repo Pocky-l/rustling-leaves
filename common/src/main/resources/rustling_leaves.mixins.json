@@ -8,7 +8,6 @@
     "LeafParticleAccessor"
   ],
   "client": [
-    "BiomeManagerAccessor",
     "ClientLevelMixin",
     "ClientPacketListenerMixin",
     "FallingLeavesFabricMixin",

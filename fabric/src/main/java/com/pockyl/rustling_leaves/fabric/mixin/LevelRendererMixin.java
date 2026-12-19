@@ -33,8 +33,8 @@ abstract class LevelRendererMixin {
 
     @Inject(method = "executeSolid", at = @At(value = "INVOKE",
             target = "Lnet/minecraft/client/renderer/feature/FeatureRenderDispatcher$PreparedFrame;executeSolid(Lcom/mojang/renderpearl/api/commands/RenderPass;)V"))
-    private void rustling_leaves$draw(ChunkSectionsToRender sections, FeatureRenderDispatcher.PreparedFrame featureFrame,
-            RenderPass renderPass, CallbackInfo ci) {
+    private void rustling_leaves$draw(ChunkSectionsToRender sections, ChunkSectionsToRender.ImprovedFogTextures fogTextures,
+            FeatureRenderDispatcher.PreparedFrame featureFrame, RenderPass renderPass, boolean hasWaterMask, CallbackInfo ci) {
         LevelRenderHook.draw(renderPass);
     }
 }

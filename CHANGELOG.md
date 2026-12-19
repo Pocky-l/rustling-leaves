@@ -4,6 +4,18 @@ All notable changes to this mod are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.9.3+26.4.1] - Unreleased
+### Added
+- Minecraft 26.4.1 on NeoForge and Fabric. On Fabric it needs Fabric API and Forge Config API Port for 26.4.
+
+### Changed
+- On servers, the fallen leaves of each world are kept apart by the world spawn: Minecraft 26.4 no longer tells the
+  game the world seed. Leaves saved on a server by an older version start afresh once, and so do they after the world
+  spawn is moved.
+
+### Known limits
+- Not tested with shader packs (Iris) on 26.4.1 yet.
+
 ## [2.9.3+26.3] - 2026-12-13
 ### Fixed
 - Leaves floating on water no longer slow the game down when a pond or river fills up with them.

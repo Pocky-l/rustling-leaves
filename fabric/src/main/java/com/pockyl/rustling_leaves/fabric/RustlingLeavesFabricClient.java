@@ -1,16 +1,16 @@
 package com.pockyl.rustling_leaves.fabric;
 
-import fuzs.forgeconfigapiport.fabric.api.v5.ConfigRegistry;
-import fuzs.forgeconfigapiport.fabric.api.v5.ModConfigEvents;
-import fuzs.forgeconfigapiport.fabric.api.v5.client.ConfigScreenFactoryRegistry;
+import fuzs.forgeconfigapiport.fabric.api.v6.ConfigRegistry;
+import fuzs.forgeconfigapiport.fabric.api.v6.ModConfigEvents;
+import fuzs.forgeconfigapiport.fabric.api.v6.client.ConfigScreenFactoryRegistry;
+import fuzs.forgeconfigapiport.fabric.fml.config.ModConfig;
+import fuzs.forgeconfigapiport.fabric.neoforge.client.gui.ConfigurationScreen;
 import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.client.command.v2.ClientCommandRegistrationCallback;
 import net.fabricmc.fabric.api.client.command.v2.FabricClientCommandSource;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.api.client.model.loading.v1.ModelLoadingPlugin;
 import net.fabricmc.fabric.api.client.rendering.v1.level.LevelExtractionEvents;
-import net.neoforged.fml.config.ModConfig;
-import net.neoforged.neoforge.client.gui.ConfigurationScreen;
 
 import com.pockyl.rustling_leaves.Config;
 import com.pockyl.rustling_leaves.RustlingLeaves;
@@ -33,10 +33,11 @@ public final class RustlingLeavesFabricClient implements ClientModInitializer {
         ConfigRegistry.INSTANCE.register(RustlingLeaves.MOD_ID, ModConfig.Type.CLIENT, Config.SPEC);
         // The config button opens a choice: the options of the mod, or the settings of single trees.
         ConfigScreenFactoryRegistry.INSTANCE.register(RustlingLeaves.MOD_ID,
-                (modId, parent) -> new LeafSettingsScreen(parent, screen -> new ConfigurationScreen(modId, screen)));
+                (container, parent) -> new LeafSettingsScreen(parent, screen -> new ConfigurationScreen(container, screen)));
         FabricNetwork.registerClient();
         ModelLoadingPlugin.register(LitterModels::register);
         FabricPipelines.register();
+        LeafDebugEntry.register();
 
         ClientTickEvents.END_CLIENT_TICK.register(client -> LeafManager.onClientTick());
         LevelExtractionEvents.END_EXTRACTION.register(context -> LevelRenderHook.extract(context.camera(),

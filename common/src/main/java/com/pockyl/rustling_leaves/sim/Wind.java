@@ -409,7 +409,7 @@ public final class Wind {
     public float speed(double x, double y, double z) {
         float speed = 0.0F;
         if (base > 0.0F) {
-            float altitude = 1.0F + Mth.clamp((float) (y - 62.0) / 80.0F, 0.0F, 0.8F);
+            float altitude = 1.0F + Math.clamp((float) (y - 62.0) / 80.0F, 0.0F, 0.8F);
             speed = base * (0.4F + 1.6F * gust(x, z)) * altitude;
         }
         for (int s = 0; s < squalls.size(); s++) {
@@ -423,7 +423,7 @@ public final class Wind {
     public void sample(double x, double y, double z, float[] out) {
         float ambient = 0.0F;
         if (base > 0.0F) {
-            float altitude = 1.0F + Mth.clamp((float) (y - 62.0) / 80.0F, 0.0F, 0.8F);
+            float altitude = 1.0F + Math.clamp((float) (y - 62.0) / 80.0F, 0.0F, 0.8F);
             ambient = base * (0.4F + 1.6F * gust(x, z)) * altitude;
         }
         out[0] = dirX * ambient;
@@ -468,7 +468,7 @@ public final class Wind {
         tangential *= whirlwind.strength * intensity;
         float nx = dx / r;
         float nz = dz / r;
-        float height = Mth.clamp(h, 0.0F, 1.0F);
+        float height = Math.clamp(h, 0.0F, 1.0F);
         // Inflow near the ground, outflow near the top.
         float radial = tangential * (0.6F * height - 0.35F);
         float updraft = r < radius * 1.3F ? 0.24F * intensity * (1.0F - r / (radius * 1.3F)) * (1.0F - height * height) : 0.0F;

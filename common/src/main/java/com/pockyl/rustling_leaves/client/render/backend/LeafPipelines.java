@@ -1,10 +1,14 @@
 package com.pockyl.rustling_leaves.client.render.backend;
 
+import com.mojang.blaze3d.pipeline.RenderPipeline;
+import com.mojang.blaze3d.vertex.DefaultVertexFormat;
 import com.mojang.renderpearl.api.pipeline.BlendFunction;
 import com.mojang.renderpearl.api.pipeline.ColorTargetState;
 import com.mojang.renderpearl.api.pipeline.CompareOp;
 import com.mojang.renderpearl.api.pipeline.DepthStencilState;
-import com.mojang.renderpearl.api.pipeline.RenderPipeline;
+import com.mojang.renderpearl.api.pipeline.PrimitiveTopology;
+import net.minecraft.client.renderer.BindGroupLayouts;
+import net.minecraft.client.renderer.pipeline.RenderPipelines;
 import net.minecraft.resources.Identifier;
 
 import com.pockyl.rustling_leaves.RustlingLeaves;
@@ -39,7 +43,7 @@ public final class LeafPipelines {
      * depth writes and vanilla's decal depth bias (the block breaking overlay's), so they neither hide what is behind
      * them nor flicker against the ground.
      */
-    static final RenderPipeline SHADOWS = RenderPipeline.builder(ClientPlatform.INSTANCE.blockSnippet())
+    static final RenderPipeline SHADOWS = blockPipeline()
             .withLocation(Identifier.fromNamespaceAndPath(RustlingLeaves.MOD_ID, "pipeline/leaf_shadows"))
             .withColorTargetState(new ColorTargetState(BlendFunction.TRANSLUCENT))
             .withDepthStencilState(new DepthStencilState(CompareOp.GREATER_THAN_OR_EQUAL, false, 1.0F, 10.0F))
@@ -47,6 +51,24 @@ public final class LeafPipelines {
             .build();
 
     private LeafPipelines() {
+    }
+
+    /**
+     * Vanilla's block pipeline ({@code RenderPipelines.block}) without the parts its variant adds (alpha cutout,
+     * colour target, depth state): what the block snippet was before 26.4, which builds the block pipelines from
+     * variants and has no snippet of its own.
+     */
+    public static RenderPipeline.Builder blockPipeline() {
+        return RenderPipeline.builder(RenderPipelines.GLOBALS_SNIPPET)
+                .withBindGroupLayout(BindGroupLayouts.PROJECTION)
+                .withBindGroupLayout(BindGroupLayouts.DYNAMIC_TRANSFORMS)
+                .withBindGroupLayout(BindGroupLayouts.FOG)
+                .withBindGroupLayout(BindGroupLayouts.SAMPLER0)
+                .withVertexBinding(0, DefaultVertexFormat.BLOCK)
+                .withPrimitiveTopology(PrimitiveTopology.QUADS)
+                .withVertexShader("core/block")
+                .withFragmentShader("core/block")
+                .withBindGroupLayout(BindGroupLayouts.SAMPLER2);
     }
 
     /** Hands both pipelines to the game and tells Iris which of a pack's programs draws them. */

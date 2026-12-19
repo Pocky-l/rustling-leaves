@@ -1,6 +1,5 @@
 package com.pockyl.rustling_leaves.sim;
 
-import net.minecraft.util.Mth;
 
 /**
  * How the leaves of one kind of tree look and behave: whether the tree drops any, its leaf texture (sprites, shadow and
@@ -67,9 +66,9 @@ public final class TreeProfile {
         autumnColors = b.autumnColors == null || b.autumnColors.length == 0 ? null : b.autumnColors.clone();
         autumn = b.autumn;
         fallRate = b.fallRate;
-        weight = Mth.clamp(b.weight, 0.2F, 5.0F);
-        glide = Mth.clamp(b.glide, 0.0F, 4.0F);
-        size = Mth.clamp(b.size, 0.2F, 4.0F);
+        weight = Math.clamp(b.weight, 0.2F, 5.0F);
+        glide = Math.clamp(b.glide, 0.0F, 4.0F);
+        size = Math.clamp(b.size, 0.2F, 4.0F);
         lifetime = b.lifetime;
     }
 
@@ -85,7 +84,7 @@ public final class TreeProfile {
 
     /** Which of the texture's sprites a sprite index is (stored in the litter). */
     public int variant(int sprite) {
-        return Mth.clamp(sprite - firstSprite, 0, 15);
+        return Math.clamp(sprite - firstSprite, 0, 15);
     }
 
     /** The sprite index of a stored variant; variants of another texture (the config changed) wrap around. */

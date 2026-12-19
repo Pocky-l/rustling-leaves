@@ -163,8 +163,8 @@ final class LitterSeeder {
                 blockColor[b] = color;
                 blockShape[b] = shape;
                 // Hollows collect leaves, humps and ledges shed them.
-                float relief = (float) Mth.clamp(neighborGround(bx, bz, here) - here, -1.0, 1.0);
-                float terrain = Mth.clamp(1.0F + relief * 1.5F, 0.3F, 2.0F);
+                float relief = (float) Math.clamp(neighborGround(bx, bz, here) - here, -1.0, 1.0);
+                float terrain = Math.clamp(1.0F + relief * 1.5F, 0.3F, 2.0F);
                 int walls = settings.naturalPiles && d >= 0.3F ? walls(simulation, x, z, here + 0.1) : 0;
                 // Under conifers the needles lie as an almost unbroken mat; broadleaf litter gathers in patches.
                 float patchiness = TreeKinds.shape(shape) == LeafShape.NEEDLE ? NEEDLE_PATCHINESS : PATCHINESS;

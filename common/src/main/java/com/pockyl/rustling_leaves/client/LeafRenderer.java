@@ -750,7 +750,7 @@ final class LeafRenderer implements AutoCloseable {
                 }
                 double lowest = Math.min(Math.min(neighborTop(cellX + 1, cellZ, base), neighborTop(cellX - 1, cellZ, base)),
                         Math.min(neighborTop(cellX, cellZ + 1, base), neighborTop(cellX, cellZ - 1, base)));
-                int side = Mth.clamp(Mth.ceil((top - lowest) / LitterField.LAYER), 0, MAX_SIDE_LAYERS);
+                int side = Math.clamp(Mth.ceil((top - lowest) / LitterField.LAYER), 0, MAX_SIDE_LAYERS);
                 int light = simulation.lightAt((cellX + 0.5) * LitterField.CELL, top + 0.05, (cellZ + 0.5) * LitterField.CELL);
                 int layers = topLayers;
                 if (n >= SURFACE_MIN) {
@@ -821,7 +821,7 @@ final class LeafRenderer implements AutoCloseable {
                 }
                 int r = (lz + 1 + dz) * RING + lx + 1 + dx;
                 if (ringCount[r] > 0 && Math.abs(ringBase[r] - base) <= LitterField.SAME_LEVEL) {
-                    sum += (float) Mth.clamp((ringTop[r] - top) / 0.12, 0.0, 1.0);
+                    sum += (float) Math.clamp((ringTop[r] - top) / 0.12, 0.0, 1.0);
                 }
             }
         }
@@ -1170,7 +1170,7 @@ final class LeafRenderer implements AutoCloseable {
         QuadSink sink = backend.begin(Pass.LEAVES);
         // How strong the sun's shadows are: none below SHADOW_MIN_SUN, full from ~30 degrees up (low light is diffuse),
         // weak in rain.
-        float sunStrength = (float) Mth.clamp((simulation.sunY() - LeafSimulation.SHADOW_MIN_SUN) / 0.3, 0.0, 1.0);
+        float sunStrength = (float) Math.clamp((simulation.sunY() - LeafSimulation.SHADOW_MIN_SUN) / 0.3, 0.0, 1.0);
         Level level = Minecraft.getInstance().level;
         if (level != null) {
             sunStrength *= 1.0F - 0.7F * level.getRainLevel(partialTick);
@@ -1215,7 +1215,7 @@ final class LeafRenderer implements AutoCloseable {
                 if (height > 0.04F && beam < LeafSimulation.SHADOW_MAX_BEAM) {
                     int s = LeafShapes.shadow(pool.shape[i]);
                     // Sharp close to the ground, fainter the longer the beam, in a few even steps.
-                    float fade = Mth.clamp((beam - SHADOW_SHARP_BEAM) / fadeLength, 0.0F, 1.0F);
+                    float fade = Math.clamp((beam - SHADOW_SHARP_BEAM) / fadeLength, 0.0F, 1.0F);
                     int step = Math.min(SHADOW_STEPS - 1, (int) (fade * SHADOW_STEPS));
                     float alpha = SHADOW_ALPHA * (SHADOW_STEPS - step) / SHADOW_STEPS * sunStrength
                             * (pool.shadowSunlit[i] ? 1.0F : SHADE_SHADOW);

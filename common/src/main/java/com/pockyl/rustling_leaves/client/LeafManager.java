@@ -7,6 +7,7 @@ import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
 import it.unimi.dsi.fastutil.longs.LongArrayList;
 import net.minecraft.client.Camera;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.components.debug.DebugGroup;
 import net.minecraft.client.gui.components.debug.DebugScreenDisplayer;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.multiplayer.ClientPacketListener;
@@ -49,7 +50,6 @@ import com.pockyl.rustling_leaves.client.compat.RealisticWaves;
 import com.pockyl.rustling_leaves.client.compat.SereneSeasons;
 import com.pockyl.rustling_leaves.client.compat.WeatherWind;
 import com.pockyl.rustling_leaves.client.compat.ShaderPacks;
-import com.pockyl.rustling_leaves.mixin.BiomeManagerAccessor;
 import com.pockyl.rustling_leaves.network.RakePayload;
 import com.pockyl.rustling_leaves.platform.ClientPlatform;
 import com.pockyl.rustling_leaves.platform.Platform;
@@ -102,8 +102,8 @@ public final class LeafManager {
      */
     private static final long REFRESH_TICKS = 24000L;
     private static final boolean SERENE_SEASONS = Platform.INSTANCE.isModLoaded(SereneSeasons.MOD_ID);
-    /** The debug screen entry of the leaf counts, see {@link #debugText}. */
-    public static final Identifier DEBUG_ENTRY = RustlingLeaves.id("leaves");
+    /** Its lines on the debug screen: no title, the lines name the mod. */
+    private static final DebugGroup DEBUG_GROUP = DebugGroup.Builder.titleless().build();
 
     private static final LeafSettings SETTINGS = new LeafSettings();
     private static final LeafColors COLORS = new LeafColors();
@@ -203,6 +203,12 @@ public final class LeafManager {
             return;
         }
         if (simulation == null) {
+            // Nothing to simulate without terrain, and the world spawn that keys the litter of a server (see
+            // storageDirectory) comes before the first chunk.
+            Vec3 start = cameraPosition(minecraft);
+            if (!level.getChunkSource().hasChunk(Mth.floor(start.x) >> 4, Mth.floor(start.z) >> 4)) {
+                return;
+            }
             simulation = new LeafSimulation(SETTINGS, SETTINGS.maxLeaves, new Listener());
             simulation.setLevel(level);
             // Lit like the blocks: mods with dynamic lights add their light there.
@@ -253,15 +259,15 @@ public final class LeafManager {
     }
 
     /**
-     * The leaf counts on the debug screen (F3): the loaders register an entry {@link #DEBUG_ENTRY} of its own that
-     * shows this and is shown with the overlay by default.
+     * The leaf counts on the debug screen (F3): the loaders register an entry {@code rustling_leaves:leaves} of its own
+     * that shows this and is shown with the overlay by default.
      */
     public static void debugText(DebugScreenDisplayer displayer) {
         if (simulation == null) {
             return;
         }
         LeafPool pool = simulation.pool();
-        displayer.addToGroup(DEBUG_ENTRY, List.of(
+        displayer.addToGroup(DEBUG_GROUP, List.of(
                 String.format("Rustling Leaves: %d/%d moving, %d lying", pool.count(), pool.capacity, simulation.field().total()),
                 String.format("Litter: %d chunks, %d quads drawn, %d whirlwinds", simulation.field().chunks().size(),
                         renderer.tileQuads(), simulation.wind().whirlwinds().size())));
@@ -585,7 +591,7 @@ public final class LeafManager {
         if (simulation == null) {
             return;
         }
-        boolean windCharge = isGust(packet.explosionParticle());
+        boolean windCharge = packet.explosionParticle().map(LeafManager::isGust).orElse(false);
         Vec3 center = packet.center();
         simulation.explode(center.x, center.y, center.z, packet.radius(), windCharge);
     }
@@ -785,11 +791,14 @@ public final class LeafManager {
             ServerData data = minecraft.getCurrentServer();
             String name = data != null ? data.ip : "unknown";
             // One address can serve another world later (a new map, another pack, the next server behind a proxy):
-            // each world keeps its own litter by the hashed seed the server sent, or the leaves of the old world
-            // would lie at the same coordinates over the new one's water and hills.
-            long seed = ((BiomeManagerAccessor) level.getBiomeManager()).rustling_leaves$seed();
+            // each world keeps its own litter, or the leaves of the old world would lie at the same coordinates over
+            // the new one's water and hills. Since 26.4 servers no longer send the hashed seed, so the world spawn
+            // tells the worlds apart: a new map almost never shares it, and moving it (/setworldspawn) only starts
+            // the litter of that server afresh.
+            BlockPos spawn = level.getRespawnData().pos();
             root = minecraft.gameDirectory.toPath().resolve(RustlingLeaves.MOD_ID).resolve("servers")
-                    .resolve(name.replaceAll("[^A-Za-z0-9._-]", "_")).resolve(Long.toHexString(seed));
+                    .resolve(name.replaceAll("[^A-Za-z0-9._-]", "_"))
+                    .resolve("spawn_" + spawn.getX() + "_" + spawn.getY() + "_" + spawn.getZ());
         }
         Identifier dimension = level.dimension().identifier();
         return root.resolve(dimension.getNamespace()).resolve(dimension.getPath());

@@ -297,9 +297,10 @@ public final class RenderBackend implements AutoCloseable {
                     ? RenderSystem.getSamplerCache().getSampler(AddressMode.CLAMP_TO_EDGE, AddressMode.CLAMP_TO_EDGE,
                             FilterMode.LINEAR, FilterMode.NEAREST, true)
                     : RenderSystem.getSamplerCache().getClampToEdge(FilterMode.NEAREST);
-            GpuTextureView atlas = minecraft.getAtlasManager().getAtlasOrThrow(AtlasIds.BLOCKS).getTextureView();
+            GpuTextureView atlas = minecraft.getAtlasManager().getAtlasOrThrow(AtlasIds.BLOCKS).getTexture().textureView();
             renderPass.pushDebugGroup(() -> leavesPass ? "Rustling Leaves leaves" : "Rustling Leaves shadows");
-            renderPass.setPipeline(RenderSystem.getCompiledPipeline(leavesPass ? LeafPipelines.LEAVES : LeafPipelines.SHADOWS));
+            renderPass.setPipeline(RenderSystem.getCompiledPipeline(leavesPass ? LeafPipelines.LEAVES : LeafPipelines.SHADOWS,
+                    renderPass.activeSubpass()));
             RenderSystem.bindDefaultUniforms(renderPass);
             renderPass.setUniform("Sampler0", atlas, atlasSampler);
             renderPass.setUniform("Sampler2", minecraft.gameRenderer.lightmap(),

@@ -11,7 +11,6 @@ import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraft.world.level.chunk.LevelChunkSection;
-import net.minecraft.world.level.material.FlowingFluid;
 import net.minecraft.world.level.material.FluidState;
 import net.minecraft.world.phys.Vec3;
 
@@ -251,7 +250,7 @@ public final class LeafSimulation {
             }
             if (pool.lift[i] != 0.0F && pool.state[i] != LeafPool.FLOATING) {
                 // Off the waves (sinking, blown away): drawn back down to where it really is.
-                pool.lift[i] -= Mth.clamp(pool.lift[i], -WAVE_CATCH_UP, WAVE_CATCH_UP);
+                pool.lift[i] -= Math.clamp(pool.lift[i], -WAVE_CATCH_UP, WAVE_CATCH_UP);
             }
         }
         if (!growingPiles.isEmpty()) {
@@ -1045,10 +1044,10 @@ public final class LeafSimulation {
             pool.state[i] = LeafPool.FALLING;
             return;
         }
-        if (fluid.hasProperty(FlowingFluid.FALLING) && fluid.getValue(FlowingFluid.FALLING)) {
+        if (fluid.isFalling()) {
             // In a waterfall: carried down with the water, tumbling.
             pool.y[i] -= 0.3;
-            pool.lift[i] -= Mth.clamp(pool.lift[i], -WAVE_CATCH_UP, WAVE_CATCH_UP);
+            pool.lift[i] -= Math.clamp(pool.lift[i], -WAVE_CATCH_UP, WAVE_CATCH_UP);
             pool.vx[i] *= 0.8F;
             pool.vz[i] *= 0.8F;
             pool.x[i] += pool.vx[i];
@@ -1189,7 +1188,7 @@ public final class LeafSimulation {
             waveSlopeX = Float.isNaN(east) ? 0.0F : (east - lift) / (float) WAVE_PROBE;
             waveSlopeZ = Float.isNaN(south) ? 0.0F : (south - lift) / (float) WAVE_PROBE;
         }
-        pool.lift[i] += Mth.clamp(lift - pool.lift[i], -WAVE_CATCH_UP, WAVE_CATCH_UP);
+        pool.lift[i] += Math.clamp(lift - pool.lift[i], -WAVE_CATCH_UP, WAVE_CATCH_UP);
 
         // Turning: lined up with the current like a weather vane, spun by its swirl, a little jitter.
         float flowSpeed = Mth.sqrt(pool.auxA[i] * pool.auxA[i] + pool.auxB[i] * pool.auxB[i]);

@@ -1,7 +1,8 @@
 package com.pockyl.rustling_leaves.neoforge;
 
-import com.mojang.renderpearl.api.pipeline.RenderPipeline;
-import net.minecraft.client.renderer.RenderPipelines;
+import com.mojang.blaze3d.pipeline.RenderPipeline;
+import net.minecraft.client.renderer.pipeline.RenderPipelines;
+import net.minecraft.client.renderer.pipeline.variant.BlockRenderPipelineVariant;
 import net.minecraft.client.renderer.texture.TextureAtlasSprite;
 import net.minecraft.util.ARGB;
 
@@ -11,12 +12,7 @@ import com.pockyl.rustling_leaves.platform.ClientPlatform;
 public final class NeoForgeClientPlatform implements ClientPlatform {
     @Override
     public RenderPipeline.Builder cutoutBlockPipeline() {
-        return RenderPipelines.CUTOUT_BLOCK.toBuilder();
-    }
-
-    @Override
-    public RenderPipeline.Snippet blockSnippet() {
-        return RenderPipelines.BLOCK_SNIPPET;
+        return RenderPipelines.block(new RenderPipelines.BlockParameters(BlockRenderPipelineVariant.CUTOUT, null)).toBuilder();
     }
 
     @Override

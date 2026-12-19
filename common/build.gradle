@@ -18,8 +18,8 @@ dependencies {
     compileOnly "fuzs.forgeconfigapiport:forgeconfigapiport-common-neoforgeapi:${forge_config_api_port_version}"
     // Optional: leaf fall follows the seasons when Serene Seasons is installed. Only its own API and config are used,
     // so the NeoForge jar serves every loader here.
-    compileOnly "com.github.glitchfiend:SereneSeasons-neoforge:${minecraft_version}-${serene_seasons_version}"
-    compileOnly "com.github.glitchfiend:GlitchCore-neoforge:${minecraft_version}-${glitchcore_version}"
+    compileOnly "com.github.glitchfiend:SereneSeasons-neoforge:${serene_seasons_version}"
+    compileOnly "com.github.glitchfiend:GlitchCore-neoforge:${glitchcore_version}"
 }
 
 configurations {
