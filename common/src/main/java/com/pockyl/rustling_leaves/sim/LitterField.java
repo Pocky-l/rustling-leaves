@@ -475,6 +475,15 @@ public final class LitterField {
 
     /** Pose of the leaf at {@code layer} (0 = bottom) of a cell. */
     public void pose(LitterChunk chunk, int cellX, int cellZ, int layer, Pose out) {
+        pose(chunk, cellX, cellZ, layer, null, out);
+    }
+
+    /**
+     * Like {@link #pose(LitterChunk, int, int, int, Pose)} for a caller that knows the {@link #cornerHeight} of the
+     * cell's corners: {@code corners} holds those at (0, 0), (1, 0), (0, 1) and (1, 1). Null looks them up. Only cells
+     * with a surface ({@link #SURFACE_MIN}) use them.
+     */
+    public void pose(LitterChunk chunk, int cellX, int cellZ, int layer, double[] corners, Pose out) {
         int i = index(cellX, cellZ);
         int n = chunk.count[i];
         long hash = LeafPalette.hash(cellX, cellZ, layer);
@@ -502,7 +511,7 @@ public final class LitterField {
         out.baseColor = chunk.color[i];
         out.shape = chunk.shape[i];
         if (n >= SURFACE_MIN) {
-            onSurface(chunk, cellX, cellZ, n - 1 - layer, offX, offZ, hash, layer == n - 1 && top != 0L, out);
+            onSurface(chunk, cellX, cellZ, corners, n - 1 - layer, offX, offZ, hash, layer == n - 1 && top != 0L, out);
             keepClear(out);
             return;
         }
@@ -527,16 +536,18 @@ public final class LitterField {
      * around its spot, so leaves flow across cell borders and no grid shows. The leaves are tilted loosely and some
      * curl up, which gives the pile its fluffy outline.
      */
-    private void onSurface(LitterChunk chunk, int cellX, int cellZ, int depth, float offX, float offZ, long hash, boolean exact, Pose out) {
+    private void onSurface(LitterChunk chunk, int cellX, int cellZ, double[] corners, int depth, float offX, float offZ,
+            long hash, boolean exact, Pose out) {
         int self = index(cellX, cellZ);
         double base = chunk.base[self];
         double top = base + chunk.count[self] * LAYER;
         float fx = Math.clamp(offX, 0.0F, 1.0F);
         float fz = Math.clamp(offZ, 0.0F, 1.0F);
-        double h00 = cornerHeight(cellX, cellZ, base, top);
-        double h10 = cornerHeight(cellX + 1, cellZ, base, top);
-        double h01 = cornerHeight(cellX, cellZ + 1, base, top);
-        double h11 = cornerHeight(cellX + 1, cellZ + 1, base, top);
+        boolean known = corners != null;
+        double h00 = known ? corners[0] : cornerHeight(cellX, cellZ, base, top);
+        double h10 = known ? corners[1] : cornerHeight(cellX + 1, cellZ, base, top);
+        double h01 = known ? corners[2] : cornerHeight(cellX, cellZ + 1, base, top);
+        double h11 = known ? corners[3] : cornerHeight(cellX + 1, cellZ + 1, base, top);
         double surface = Mth.lerp(fz, Mth.lerp(fx, h00, h10), Mth.lerp(fx, h01, h11)) - SURFACE_DROP;
         out.y = surface + 0.006 - depth * 0.009 + (unit(hash, 50) - 0.5F) * 0.006;
         float gradX = (float) Math.clamp(((h10 - h00) * (1.0F - fz) + (h11 - h01) * fz) / CELL, -1.5, 1.5);
