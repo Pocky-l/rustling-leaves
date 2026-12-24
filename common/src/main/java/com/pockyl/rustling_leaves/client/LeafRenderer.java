@@ -84,7 +84,24 @@ final class LeafRenderer implements AutoCloseable {
     private static final int FOOT_SHADOW_MIN = 6;
     /** How much a cell under taller neighbours is darkened at most (cavities and the foot of a pile slope). */
     private static final float OCCLUSION = 0.2F;
-    private static final long REBUILD_BUDGET_NANOS = 3_000_000L;
+    /**
+     * Time per frame for rebuilding meshes, the nearest first; the rest waits for the next frame. A tile that does not
+     * fit in is built over several frames, a row of cells at a time: a deep one takes a slow computer longer than this.
+     */
+    private static final long REBUILD_BUDGET_NANOS = 2_000_000L;
+    /** The same while litter comes into view for the first time, so that it does not appear late. */
+    private static final long FIRST_BUILD_BUDGET_NANOS = 3_000_000L;
+    /**
+     * A mesh that is far away or out of view is rebuilt at most this often: with thousands of leaves landing, every
+     * tile changes every tick, and nobody sees a single leaf there. The first change after a pause shows at once.
+     */
+    private static final long REBUILD_PAUSE_NANOS = 500_000_000L;
+    /**
+     * A mesh that waits for its rebuild goes before others up to this many blocks nearer after {@link #WAIT_NANOS};
+     * one that was never built, a hole in the litter, does at once. More would let the far ones hold up those close by.
+     */
+    private static final double WAIT_BLOCKS = 12.0;
+    private static final double WAIT_NANOS = 1.0E9;
     private static final double DETAIL_DISTANCE = 40.0;
     /** Beyond this distance (to the chunk center) a chunk is drawn as one coarse mesh; 8 blocks of hysteresis. */
     private static final double FAR_DISTANCE = 72.0;
@@ -128,6 +145,7 @@ final class LeafRenderer implements AutoCloseable {
     /** Layer textures come in sets of three (body, sparse, dense), one set per leaf texture ({@link LeafStyles#layers}). */
     private static final int TEX_SET = 3;
     private static final int RING = LitterChunk.TILE + 2;
+    private static final int CORNERS = LitterChunk.TILE + 1;
     /** The tile and two cells around it, the reach of the shadow at the foot of a stack. */
     private static final int FOOT = LitterChunk.TILE + 4;
     private static final float TILE_BLOCKS = LitterChunk.TILE * LitterField.CELL;
@@ -139,6 +157,8 @@ final class LeafRenderer implements AutoCloseable {
     private final List<Mesh> dirty = new ArrayList<>();
     private final LitterField.Pose pose = new LitterField.Pose();
     private final RenderBackend backend = new RenderBackend();
+    /** Writes the litter's meshes: a tile stays open over several frames, while {@link #backend} writes the moving leaves. */
+    private final RenderBackend litter = new RenderBackend();
     private final RenderBackend.Mesh moving = RenderBackend.streamingMesh();
     private final RenderBackend.Mesh movingShadows = RenderBackend.streamingMesh();
     private boolean movingEmpty = true;
@@ -182,6 +202,25 @@ final class LeafRenderer implements AutoCloseable {
     private float[] layerV0 = new float[0];
     private float[] layerU1 = new float[0];
     private float[] layerV1 = new float[0];
+    /**
+     * Mean heights of the cell corners of the tile being built, those of the leaf surface first, then those of the
+     * pile body (see {@link #cornerMean}): every corner is needed dozens of times. Next to them the ground of the cell
+     * each was worked out for (NaN: none yet) and that cell's stack top if the height depends on it (else NaN).
+     */
+    private final double[] cornerMean = new double[2 * CORNERS * CORNERS];
+    private final double[] cornerBase = new double[2 * CORNERS * CORNERS];
+    private final double[] cornerTop = new double[2 * CORNERS * CORNERS];
+    /** The leaf surface at the corners of a cell, for {@link LitterField#pose}. */
+    private final double[] cellCorners = new double[4];
+    /** The tile being built (null: none), what it is built from and as, the next row of cells and the quads so far. */
+    private Tile building;
+    private int buildRevision;
+    private boolean buildDetailed;
+    private AABB buildBounds;
+    private QuadSink buildSink;
+    private QuadSink buildShadowSink;
+    private int buildRow;
+    private int buildQuads;
     private double currentOriginY;
     private float currentSink;
     /** Stack top of the cell whose surface is being built (see {@link #corner}). */
@@ -219,6 +258,12 @@ final class LeafRenderer implements AutoCloseable {
         boolean relight;
         double distanceSq;
         int quads;
+        /** {@link System#nanoTime} of the last build. */
+        long builtAt;
+        /** Since when the mesh has been waiting for a rebuild ({@link System#nanoTime}, 0: it is not waiting). */
+        long waitingSince;
+        /** Place in the queue for a rebuild, the lowest first. */
+        double order;
 
         Mesh(LitterChunk chunk) {
             this.chunk = chunk;
@@ -326,13 +371,14 @@ final class LeafRenderer implements AutoCloseable {
                 view.close();
             }
             views.clear();
+            abandonBuild();
         }
         viewDistance = Minecraft.getInstance().options.getEffectiveRenderDistance();
         viewCamX = cam.x;
         viewCamZ = cam.z;
         viewChunkX = Mth.floor(cam.x) >> 4;
         viewChunkZ = Mth.floor(cam.z) >> 4;
-        collectTiles(cam);
+        collectTiles(cam, frustum);
         rebuildTiles();
         buildMoving(cam, look, partialTick);
 
@@ -460,10 +506,11 @@ final class LeafRenderer implements AutoCloseable {
 
     /**
      * Decides for every litter chunk whether it is drawn near (tiles) or far (one coarse mesh), drops views of chunks
-     * that are gone and lists the meshes that need a rebuild.
+     * that are gone and lists the meshes that need a rebuild now.
      */
-    private void collectTiles(Vec3 cam) {
+    private void collectTiles(Vec3 cam, Frustum frustum) {
         dirty.clear();
+        long now = System.nanoTime();
         double nearSq = (FAR_DISTANCE - FAR_HYSTERESIS) * (FAR_DISTANCE - FAR_HYSTERESIS);
         double farSq = (FAR_DISTANCE + FAR_HYSTERESIS) * (FAR_DISTANCE + FAR_HYSTERESIS);
         for (LitterChunk chunk : field.chunks()) {
@@ -489,7 +536,7 @@ final class LeafRenderer implements AutoCloseable {
                     view.far = new FarMesh(chunk);
                 }
                 view.far.distanceSq = distanceSq;
-                if (view.far.builtRevision != chunk.revision() || view.far.relight) {
+                if ((view.far.builtRevision != chunk.revision() || view.far.relight) && !paused(view.far, now)) {
                     dirty.add(view.far);
                 }
                 if (view.far.built()) {
@@ -509,7 +556,9 @@ final class LeafRenderer implements AutoCloseable {
                 double dz = tile.originZ + TILE_BLOCKS * 0.5 - cam.z;
                 tile.distanceSq = dx * dx + dz * dz;
                 tile.wantDetailed = tile.distanceSq < DETAIL_DISTANCE * DETAIL_DISTANCE;
-                if (tile.builtRevision != chunk.tileRevision[t] || tile.builtDetailed != tile.wantDetailed || tile.relight) {
+                boolean changed = tile.builtRevision != chunk.tileRevision[t] || tile.builtDetailed != tile.wantDetailed || tile.relight;
+                if (changed && tile != building
+                        && (!paused(tile, now) || tile.wantDetailed && (tile.empty || frustum.isVisible(tile.bounds)))) {
                     dirty.add(tile);
                 }
                 ready &= tile.built();
@@ -527,6 +576,26 @@ final class LeafRenderer implements AutoCloseable {
                 it.remove();
             }
         }
+        if (building != null) {
+            ChunkView view = views.get(ChunkPos.pack(building.chunk.x, building.chunk.z));
+            if (view == null || view.tiles[building.index] != building) {
+                abandonBuild();
+            }
+        }
+    }
+
+    /** Drops the unfinished tile: it is not drawn any more, or drawn another way. */
+    private void abandonBuild() {
+        if (building != null) {
+            litter.discard(Pass.LEAVES);
+            litter.discard(Pass.SHADOWS);
+            building = null;
+        }
+    }
+
+    /** Whether a mesh was built so recently that its next change can wait (see {@link #REBUILD_PAUSE_NANOS}). */
+    private static boolean paused(Mesh mesh, long now) {
+        return mesh.built() && now - mesh.builtAt < REBUILD_PAUSE_NANOS;
     }
 
     /**
@@ -556,21 +625,45 @@ final class LeafRenderer implements AutoCloseable {
     }
 
     private void rebuildTiles() {
-        if (dirty.isEmpty()) {
+        if (dirty.isEmpty() && building == null) {
             return;
         }
-        dirty.sort((a, b) -> Double.compare(a.distanceSq, b.distanceSq));
-        long deadline = System.nanoTime() + REBUILD_BUDGET_NANOS;
+        long start = System.nanoTime();
+        boolean holes = building != null && !building.built();
         for (Mesh mesh : dirty) {
-            if (mesh instanceof Tile tile) {
-                buildTile(tile);
-            } else {
-                buildFar((FarMesh) mesh);
+            if (mesh.waitingSince == 0L) {
+                mesh.waitingSince = start;
             }
-            if (System.nanoTime() > deadline) {
-                break;
-            }
+            holes |= !mesh.built();
+            double waited = mesh.built() ? Math.min(1.0, (start - mesh.waitingSince) / WAIT_NANOS) : 1.0;
+            mesh.order = Math.sqrt(mesh.distanceSq) - waited * WAIT_BLOCKS;
         }
+        dirty.sort((a, b) -> Double.compare(a.order, b.order));
+        long deadline = start + (holes ? FIRST_BUILD_BUDGET_NANOS : REBUILD_BUDGET_NANOS);
+        simulation.rememberBlocks(true);
+        try {
+            int next = 0;
+            do {
+                if (building != null) {
+                    buildRow();
+                } else if (next == dirty.size()) {
+                    break;
+                } else if (dirty.get(next++) instanceof Tile tile) {
+                    beginTile(tile);
+                } else {
+                    buildFar((FarMesh) dirty.get(next - 1));
+                }
+            } while (System.nanoTime() < deadline);
+        } finally {
+            simulation.rememberBlocks(false);
+        }
+    }
+
+    /** Notes that a mesh now shows what its chunk held at {@code revision}. */
+    private static void built(Mesh mesh, int revision) {
+        mesh.builtRevision = revision;
+        mesh.builtAt = System.nanoTime();
+        mesh.waitingSince = 0L;
     }
 
     /**
@@ -579,7 +672,7 @@ final class LeafRenderer implements AutoCloseable {
      */
     private void buildFar(FarMesh mesh) {
         LitterChunk chunk = mesh.chunk;
-        mesh.builtRevision = chunk.revision();
+        built(mesh, chunk.revision());
         mesh.relight = false;
         int patches = LitterChunk.SIZE / 2;
         float[] height = new float[patches * patches];
@@ -630,7 +723,7 @@ final class LeafRenderer implements AutoCloseable {
         }
         mesh.originY = Math.floor(minY);
         mesh.bounds = new AABB(mesh.originX, minY - 0.2, mesh.originZ, mesh.originX + 16, maxY + 0.3, mesh.originZ + 16);
-        QuadSink sink = backend.begin(Pass.LEAVES);
+        QuadSink sink = litter.begin(Pass.LEAVES);
         int quads = 0;
         float half = 2 * LitterField.CELL;
         for (int pz = 0; pz < patches; pz++) {
@@ -656,7 +749,7 @@ final class LeafRenderer implements AutoCloseable {
             }
         }
         mesh.quads = quads;
-        mesh.empty = !backend.finish(Pass.LEAVES, mesh.buffer);
+        mesh.empty = !litter.finish(Pass.LEAVES, mesh.buffer);
     }
 
     /** The pile textures of a kind of tree; the option of the old textures brings back the old ones for the default textures. */
@@ -698,12 +791,12 @@ final class LeafRenderer implements AutoCloseable {
         return new float[] {west, east, north, south};
     }
 
-    private void buildTile(Tile tile) {
+    /** Starts building a tile; {@link #buildRow} does the rest. An empty one is done at once. */
+    private void beginTile(Tile tile) {
         LitterChunk chunk = tile.chunk;
-        tile.builtRevision = chunk.tileRevision[tile.index];
-        tile.builtDetailed = tile.wantDetailed;
+        buildRevision = chunk.tileRevision[tile.index];
+        buildDetailed = tile.wantDetailed;
         tile.relight = false;
-        int topLayers = tile.wantDetailed ? TOP_LAYERS : 1;
         double minY = Double.MAX_VALUE;
         double maxY = -Double.MAX_VALUE;
         for (int lz = 0; lz < LitterChunk.TILE; lz++) {
@@ -717,95 +810,127 @@ final class LeafRenderer implements AutoCloseable {
         }
         if (minY == Double.MAX_VALUE) {
             tile.empty = true;
+            tile.shadowEmpty = true;
             tile.quads = 0;
+            tile.builtDetailed = buildDetailed;
+            built(tile, buildRevision);
             return;
         }
-        tile.originY = Math.floor(minY);
-        currentOriginY = tile.originY;
-        tile.bounds = new AABB(tile.originX - 0.6, minY - 0.3, tile.originZ - 0.6, tile.originX + TILE_BLOCKS + 0.6, maxY + 0.3,
+        currentOriginY = Math.floor(minY);
+        buildBounds = new AABB(tile.originX - 0.6, minY - 0.3, tile.originZ - 0.6, tile.originX + TILE_BLOCKS + 0.6, maxY + 0.3,
                 tile.originZ + TILE_BLOCKS + 0.6);
         loadRing(tile);
-        QuadSink sink = backend.begin(Pass.LEAVES);
-        boolean detailShadows = shadows && tile.wantDetailed;
-        boolean detailGround = groundShadows && tile.wantDetailed;
-        QuadSink shadowSink = backend.begin(Pass.SHADOWS);
-        if (detailGround) {
-            Arrays.fill(footShadow, (byte) 0);
-        }
+        buildSink = litter.begin(Pass.LEAVES);
+        buildShadowSink = litter.begin(Pass.SHADOWS);
+        Arrays.fill(footShadow, (byte) 0);
+        buildQuads = 0;
+        buildRow = 0;
+        building = tile;
+    }
+
+    /** Builds the next row of cells of the tile being built; after the last one the tile shows its new mesh. */
+    private void buildRow() {
+        Tile tile = building;
+        LitterChunk chunk = tile.chunk;
+        QuadSink sink = buildSink;
+        QuadSink shadowSink = buildShadowSink;
+        boolean detailShadows = shadows && buildDetailed;
+        boolean detailGround = groundShadows && buildDetailed;
+        int topLayers = buildDetailed ? TOP_LAYERS : 1;
         int quads = 0;
-        for (int lz = 0; lz < LitterChunk.TILE; lz++) {
-            for (int lx = 0; lx < LitterChunk.TILE; lx++) {
-                int cellX = tile.cellX + lx;
-                int cellZ = tile.cellZ + lz;
-                int i = LitterField.index(cellX, cellZ);
-                int n = chunk.count[i];
-                if (n == 0) {
-                    continue;
+        int lz = buildRow++;
+        for (int lx = 0; lx < LitterChunk.TILE; lx++) {
+            int cellX = tile.cellX + lx;
+            int cellZ = tile.cellZ + lz;
+            int i = LitterField.index(cellX, cellZ);
+            int n = chunk.count[i];
+            int self = (lz + 1) * RING + lx + 1;
+            if (n == 0 || ringCount[self] == 0) {
+                // Also when the first leaf came after the tile was begun: the tile is built again for it.
+                continue;
+            }
+            double base = chunk.base[i];
+            double top = base + n * LitterField.LAYER;
+            float occlusion = shadows ? occlusion(lx, lz, base, top) : 1.0F;
+            if (detailGround && n >= FOOT_SHADOW_MIN) {
+                markFootShadow(tile, lx, lz, base, top);
+            }
+            double lowest = Math.min(Math.min(neighborTop(self + 1, base), neighborTop(self - 1, base)),
+                    Math.min(neighborTop(self + RING, base), neighborTop(self - RING, base)));
+            int side = Mth.clamp(Mth.ceil((top - lowest) / LitterField.LAYER), 0, MAX_SIDE_LAYERS);
+            int light = simulation.lightAt((cellX + 0.5) * LitterField.CELL, top + 0.05, (cellZ + 0.5) * LitterField.CELL);
+            int layers = topLayers;
+            if (n >= SURFACE_MIN) {
+                // Carpet: a leaf layer with gaps over the ground. Pile: a solid shadowed body under that layer.
+                int textures = layerSet(chunk.shape[i]) * TEX_SET;
+                if (n >= BODY_MIN) {
+                    quads += emitSurface(sink, tile, lx, lz, base, light, TEX_BODY + textures,
+                            buildDetailed ? BODY_SINK : MID_BODY_SINK, BODY_SHADE * occlusion);
+                    quads += emitSkirts(sink, tile, lx, lz, base, light, TEX_BODY + textures, BODY_SHADE * occlusion);
                 }
-                double base = chunk.base[i];
-                double top = base + n * LitterField.LAYER;
-                float occlusion = shadows ? occlusion(lx, lz, base, top) : 1.0F;
-                if (detailGround && n >= FOOT_SHADOW_MIN) {
-                    markFootShadow(tile, lx, lz, base, top);
-                }
-                double lowest = Math.min(Math.min(neighborTop(cellX + 1, cellZ, base), neighborTop(cellX - 1, cellZ, base)),
-                        Math.min(neighborTop(cellX, cellZ + 1, base), neighborTop(cellX, cellZ - 1, base)));
-                int side = Mth.clamp(Mth.ceil((top - lowest) / LitterField.LAYER), 0, MAX_SIDE_LAYERS);
-                int light = simulation.lightAt((cellX + 0.5) * LitterField.CELL, top + 0.05, (cellZ + 0.5) * LitterField.CELL);
-                int layers = topLayers;
-                if (n >= SURFACE_MIN) {
-                    // Carpet: a leaf layer with gaps over the ground. Pile: a solid shadowed body under that layer.
-                    int textures = layerSet(chunk.shape[i]) * TEX_SET;
-                    if (n >= BODY_MIN) {
-                        quads += emitSurface(sink, tile, lx, lz, base, light, TEX_BODY + textures,
-                                tile.wantDetailed ? BODY_SINK : MID_BODY_SINK, BODY_SHADE * occlusion);
-                        quads += emitSkirts(sink, tile, lx, lz, base, light, TEX_BODY + textures, BODY_SHADE * occlusion);
-                    }
-                    emitSurface(sink, tile, lx, lz, base, light, (n >= DENSE_MIN ? TEX_LAYER : TEX_SPARSE) + textures,
-                            LAYER_SINK, occlusion);
+                emitSurface(sink, tile, lx, lz, base, light, (n >= DENSE_MIN ? TEX_LAYER : TEX_SPARSE) + textures,
+                        LAYER_SINK, occlusion);
+                quads++;
+                // Beyond the detail distance the leaf layer stands for the loose leaves: single leaves there are
+                // smaller than a few pixels and only flicker.
+                side = buildDetailed ? Math.min(side, SURFACE_SIDE_LAYERS) : 0;
+                layers = buildDetailed ? SURFACE_TOP_LAYERS : 0;
+            }
+            int visible = Math.min(n, layers + (buildDetailed ? side : side / 2));
+            if (n >= SURFACE_MIN && visible > 0) {
+                currentTop = ringTop[self];
+                currentBody = false;
+                cellCorners[0] = cornerMean(lx, lz, base);
+                cellCorners[1] = cornerMean(lx + 1, lz, base);
+                cellCorners[2] = cornerMean(lx, lz + 1, base);
+                cellCorners[3] = cornerMean(lx + 1, lz + 1, base);
+            }
+            for (int depth = 0; depth < visible; depth++) {
+                field.pose(chunk, cellX, cellZ, n - 1 - depth, cellCorners, pose);
+                // Leaves deeper in the pile are in its shadow.
+                float shade = Math.max(0.9F, 1.0F - depth * 0.03F) * occlusion;
+                int sprite = LeafShapes.slot(pose.shape, pose.sprite, oldTextures);
+                float px = (float) (pose.x - tile.originX);
+                float py = (float) (pose.y - currentOriginY);
+                float pz = (float) (pose.z - tile.originZ);
+                float step = pose.size * 0.4F;
+                if (detailShadows && n >= SURFACE_MIN && depth < 2) {
+                    // The leaf's silhouette, darker, one leaf pixel aside and just under it: a pixel-art drop shadow.
+                    emit(sink, px + step, py - 0.004F, pz + step, pose.yaw, pose.pitch, pose.roll, pose.size,
+                            shade(ringColor[self], DROP_SHADE * occlusion), light, sprite);
                     quads++;
-                    // Beyond the detail distance the leaf layer stands for the loose leaves: single leaves there are
-                    // smaller than a few pixels and only flicker.
-                    side = tile.wantDetailed ? Math.min(side, SURFACE_SIDE_LAYERS) : 0;
-                    layers = tile.wantDetailed ? SURFACE_TOP_LAYERS : 0;
+                } else if (detailGround && n < SURFACE_MIN) {
+                    // A leaf lying on the ground: a faint contact shadow half a leaf pixel aside, so it does not
+                    // look painted onto the grass.
+                    int s = LeafShapes.shadow(pose.shape);
+                    emitShadow(shadowSink, px + step * 0.5F, py, pz + step * 0.5F, (float) (base - currentOriginY) + SHADOW_LIFT,
+                            0.0F, 0.0F, pose.yaw, pose.pitch, pose.roll, pose.size, s, shadowColor(CONTACT_ALPHA * occlusion), light);
                 }
-                int visible = Math.min(n, layers + (tile.wantDetailed ? side : side / 2));
-                int self = (lz + 1) * RING + lx + 1;
-                for (int depth = 0; depth < visible; depth++) {
-                    field.pose(chunk, cellX, cellZ, n - 1 - depth, pose);
-                    // Leaves deeper in the pile are in its shadow.
-                    float shade = Math.max(0.9F, 1.0F - depth * 0.03F) * occlusion;
-                    int sprite = LeafShapes.slot(pose.shape, pose.sprite, oldTextures);
-                    float px = (float) (pose.x - tile.originX);
-                    float py = (float) (pose.y - tile.originY);
-                    float pz = (float) (pose.z - tile.originZ);
-                    float step = pose.size * 0.4F;
-                    if (detailShadows && n >= SURFACE_MIN && depth < 2) {
-                        // The leaf's silhouette, darker, one leaf pixel aside and just under it: a pixel-art drop shadow.
-                        emit(sink, px + step, py - 0.004F, pz + step, pose.yaw, pose.pitch, pose.roll, pose.size,
-                                shade(ringColor[self], DROP_SHADE * occlusion), light, sprite);
-                        quads++;
-                    } else if (detailGround && n < SURFACE_MIN) {
-                        // A leaf lying on the ground: a faint contact shadow half a leaf pixel aside, so it does not
-                        // look painted onto the grass.
-                        int s = LeafShapes.shadow(pose.shape);
-                        emitShadow(shadowSink, px + step * 0.5F, py, pz + step * 0.5F, (float) (base - tile.originY) + SHADOW_LIFT, 0.0F, 0.0F,
-                                pose.yaw, pose.pitch, pose.roll, pose.size, s, shadowColor(CONTACT_ALPHA * occlusion), light);
-                    }
-                    emit(sink, px, py, pz, pose.yaw, pose.pitch, pose.roll, pose.size, shade(pose.color, shade), light, sprite);
-                    quads++;
-                }
+                emit(sink, px, py, pz, pose.yaw, pose.pitch, pose.roll, pose.size, shade(pose.color, shade), light, sprite);
+                quads++;
             }
         }
-        tile.quads = quads;
-        if (!backend.finish(Pass.LEAVES, tile.buffer)) {
+        buildQuads += quads;
+        if (buildRow == LitterChunk.TILE) {
+            finishTile(tile, detailGround);
+        }
+    }
+
+    private void finishTile(Tile tile, boolean detailGround) {
+        building = null;
+        tile.quads = buildQuads;
+        tile.originY = currentOriginY;
+        tile.bounds = buildBounds;
+        tile.builtDetailed = buildDetailed;
+        built(tile, buildRevision);
+        if (!litter.finish(Pass.LEAVES, tile.buffer)) {
             tile.empty = true;
-            backend.discard(Pass.SHADOWS);
+            litter.discard(Pass.SHADOWS);
             tile.shadowEmpty = true;
             return;
         }
         tile.empty = false;
-        buildFootShadows(tile, detailGround, shadowSink);
+        buildFootShadows(tile, detailGround, buildShadowSink);
     }
 
     /**
@@ -888,7 +1013,7 @@ final class LeafRenderer implements AutoCloseable {
                         shadowColor(level == 2 ? FOOT_ALPHA_NEAR : FOOT_ALPHA_FAR), light);
             }
         }
-        tile.shadowEmpty = !backend.finish(Pass.SHADOWS, tile.shadowBuffer);
+        tile.shadowEmpty = !litter.finish(Pass.SHADOWS, tile.shadowBuffer);
     }
 
     /** Black at {@code alpha} opacity. */
@@ -938,6 +1063,7 @@ final class LeafRenderer implements AutoCloseable {
     private void loadRing(Tile tile) {
         ringCellX = tile.cellX;
         ringCellZ = tile.cellZ;
+        Arrays.fill(cornerBase, Double.NaN);
         for (int rz = 0; rz < RING; rz++) {
             for (int rx = 0; rx < RING; rx++) {
                 int cellX = tile.cellX + rx - 1;
@@ -1060,7 +1186,7 @@ final class LeafRenderer implements AutoCloseable {
             float ha = corner(ax, az, base);
             float hb = corner(bx, bz, base);
             // Down to this cell's own ground: below it is the side of its block (a step down) or the lower ground.
-            float bottom = (float) (Math.min(base, ground < base - LitterField.SAME_LEVEL ? base : ground) - tile.originY) - 0.02F;
+            float bottom = (float) (Math.min(base, ground < base - LitterField.SAME_LEVEL ? base : ground) - currentOriginY) - 0.02F;
             if (Math.max(ha, hb) <= bottom + SKIRT_MIN) {
                 continue;
             }
@@ -1111,6 +1237,17 @@ final class LeafRenderer implements AutoCloseable {
      * (or cells on another level) count as the ground. Slightly below the stacks, so the loose top leaves lie on it.
      */
     private float corner(int cornerX, int cornerZ, double base) {
+        return (float) (cornerMean(cornerX, cornerZ, base) - LitterField.SURFACE_DROP - currentSink - currentOriginY);
+    }
+
+    /** The average height in world coordinates for {@link #corner}; on the leaf surface {@link LitterField#cornerHeight}. */
+    private double cornerMean(int cornerX, int cornerZ, double base) {
+        int c = cornerZ * CORNERS + cornerX + (currentBody ? CORNERS * CORNERS : 0);
+        if (cornerBase[c] == base && (Double.isNaN(cornerTop[c]) || cornerTop[c] == currentTop)) {
+            return cornerMean[c];
+        }
+        cornerBase[c] = base;
+        cornerTop[c] = Double.NaN;
         double sum = 0.0;
         for (int dz = 0; dz < 2; dz++) {
             for (int dx = 0; dx < 2; dx++) {
@@ -1119,6 +1256,7 @@ final class LeafRenderer implements AutoCloseable {
                 if (Math.abs(ground - base) > LitterField.SAME_LEVEL) {
                     // A step to another level (slab, stairs): the surface stays level instead of bending over it.
                     sum += currentTop;
+                    cornerTop[c] = currentTop;
                 } else if (currentBody ? ringCount[r] >= BODY_MIN : ringCount[r] > 0) {
                     sum += ringTop[r];
                 } else {
@@ -1128,7 +1266,8 @@ final class LeafRenderer implements AutoCloseable {
                 }
             }
         }
-        return (float) (sum * 0.25 - LitterField.SURFACE_DROP - currentSink - currentOriginY);
+        cornerMean[c] = sum * 0.25;
+        return cornerMean[c];
     }
 
     /** Color of a cell corner: the average of the surrounding stacks, so colors blend smoothly across a pile. */
@@ -1153,17 +1292,8 @@ final class LeafRenderer implements AutoCloseable {
     }
 
     /** Top of a neighboring stack for visibility; empty or unloaded neighbors show the ground at this cell's base. */
-    private double neighborTop(int cellX, int cellZ, double base) {
-        LitterChunk chunk = field.chunkAtCell(cellX, cellZ);
-        if (chunk == null) {
-            return base;
-        }
-        int i = LitterField.index(cellX, cellZ);
-        int n = chunk.count[i];
-        if (n == 0 || Math.abs(chunk.base[i] - base) > LitterField.SAME_LEVEL) {
-            return base;
-        }
-        return chunk.base[i] + n * LitterField.LAYER;
+    private double neighborTop(int r, double base) {
+        return ringCount[r] == 0 || Math.abs(ringBase[r] - base) > LitterField.SAME_LEVEL ? base : ringTop[r];
     }
 
     private void buildMoving(Vec3 cam, Vector3fc look, float partialTick) {
@@ -1330,5 +1460,6 @@ final class LeafRenderer implements AutoCloseable {
         moving.close();
         movingShadows.close();
         backend.close();
+        litter.close();
     }
 }
