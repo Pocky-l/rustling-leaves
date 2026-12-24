@@ -24,7 +24,19 @@ final class Terrain {
     /** How deep a leaf may have sunk into the floor and still be put back on top of it. */
     private static final double SINK_LIMIT = 0.08;
 
+    /** Blocks remembered at a time (see {@link #remember}): a chunk's columns, four blocks high. */
+    private static final int MEMORY = 1024;
+
     private final ShapeCache shapes = new ShapeCache();
+    private boolean remembering;
+    /** What was remembered in an earlier run does not count any more. */
+    private int memoryRun;
+    private final int[] blockRun = new int[MEMORY];
+    private final long[] blockKey = new long[MEMORY];
+    private final BlockState[] blocks = new BlockState[MEMORY];
+    private final int[] lightRun = new int[MEMORY];
+    private final long[] lightKey = new long[MEMORY];
+    private final int[] lights = new int[MEMORY];
     private final BlockPos.MutableBlockPos cursor = new BlockPos.MutableBlockPos();
     private final BlockPos.MutableBlockPos lightCursor = new BlockPos.MutableBlockPos();
     Level level;
@@ -37,10 +49,37 @@ final class Terrain {
         return cursor;
     }
 
+    /**
+     * While on, every block and its light are looked up once and remembered: building a mesh of litter asks for the
+     * same few blocks hundreds of times. Only for work in which the level cannot change.
+     */
+    void remember(boolean on) {
+        remembering = on;
+        memoryRun++;
+    }
+
+    private static int slot(BlockPos pos) {
+        return pos.getX() & 15 | (pos.getZ() & 15) << 4 | (pos.getY() & 3) << 8;
+    }
+
+    private BlockState blockAt(BlockPos pos) {
+        if (!remembering) {
+            return level.getBlockState(pos);
+        }
+        int slot = slot(pos);
+        long key = pos.asLong();
+        if (blockRun[slot] != memoryRun || blockKey[slot] != key) {
+            blocks[slot] = level.getBlockState(pos);
+            blockKey[slot] = key;
+            blockRun[slot] = memoryRun;
+        }
+        return blocks[slot];
+    }
+
     /** Top of the collision box containing the point, or NaN when the point is free. */
     double solidTop(double x, double y, double z) {
         cursor.set(Mth.floor(x), Mth.floor(y), Mth.floor(z));
-        BlockState state = level.getBlockState(cursor);
+        BlockState state = blockAt(cursor);
         if (state.isAir() || state.is(BlockTags.LEAVES)) {
             return Double.NaN;
         }
@@ -95,7 +134,7 @@ final class Terrain {
         double lz = z - bz;
         for (int by = top; by >= top - depth; by--) {
             cursor.set(bx, by, bz);
-            BlockState state = level.getBlockState(cursor);
+            BlockState state = blockAt(cursor);
             if (state.isAir() || state.is(BlockTags.LEAVES)) {
                 continue;
             }
@@ -155,6 +194,20 @@ final class Terrain {
      */
     int lightAt(double x, double y, double z) {
         lightCursor.set(Mth.floor(x), Mth.floor(y), Mth.floor(z));
+        if (!remembering) {
+            return lightAtCursor();
+        }
+        int slot = slot(lightCursor);
+        long key = lightCursor.asLong();
+        if (lightRun[slot] != memoryRun || lightKey[slot] != key) {
+            lights[slot] = lightAtCursor();
+            lightKey[slot] = key;
+            lightRun[slot] = memoryRun;
+        }
+        return lights[slot];
+    }
+
+    private int lightAtCursor() {
         BlockState state = level.getBlockState(lightCursor);
         if (state.isAir() || state.is(BlockTags.LEAVES)) {
             return light.light(level, state, lightCursor);
