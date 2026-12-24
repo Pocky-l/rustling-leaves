@@ -97,6 +97,7 @@ public final class ModGameTests {
         test("leaves_fall_only_in_autumn", ModGameTests::leavesFallOnlyInAutumn, BOX, true);
         test("placed_leaves_do_not_shed_by_default", ModGameTests::placedLeavesDoNotShedByDefault, BOX, true);
         test("ground_bush_sheds_only_from_itself", ModGameTests::groundBushShedsOnlyFromItself, BOX, true);
+        test("remembered_blocks_draw_the_same_litter", ModGameTests::rememberedBlocksDrawTheSameLitter, BOX, true);
         test("vanilla_leaf_particles_become_leaves", ModGameTests::vanillaLeafParticlesBecomeLeaves, BOX, true);
         test("pale_oak_leaves_stay_pale_in_autumn", ModGameTests::paleOakLeavesStayPaleInAutumn, EMPTY);
         test("late_autumn_leaves_fall_in_autumn_colors", ModGameTests::lateAutumnLeavesFallInAutumnColors, BOX, true);
@@ -895,6 +896,59 @@ public final class ModGameTests {
         LitterField.Pose pose = new LitterField.Pose();
         sim.field().pose(sim.field().chunkAtCell(cell[0], cell[1]), cell[0], cell[1], 3, pose);
         helper.assertTrue(relativeY(helper, pose.y) < 1.2, "the drawn leaf climbed onto the slab: " + relativeY(helper, pose.y));
+        helper.succeed();
+    }
+
+    public static void rememberedBlocksDrawTheSameLitter(GameTestHelper helper) {
+        floor(helper);
+        BlockPos slab = new BlockPos(3, 1, 3);
+        helper.setBlock(slab, Blocks.STONE_SLAB.defaultBlockState().setValue(SlabBlock.TYPE, SlabType.BOTTOM));
+        LeafSimulation sim = simulation(helper, 64, LeafListener.NONE);
+        sim.setLevel(helper.getLevel());
+        LitterField field = sim.field();
+        int[] first = cellAt(helper, 2.1, 2.1);
+        for (int c = 0; c < 144; c++) {
+            int cellX = first[0] + c % 12;
+            int cellZ = first[1] + c / 12;
+            double ground = field.groundAt(cellX, cellZ, absoluteY(helper, 1.0));
+            for (int n = 0; n < c % 17; n++) {
+                field.add(cellX, cellZ, ground, 0x6A8F3A, 0, 0L, 0);
+            }
+        }
+        // What the renderer does: blocks looked up once, the corners of a cell worked out once for all its leaves.
+        LitterField.Pose plain = new LitterField.Pose();
+        LitterField.Pose fast = new LitterField.Pose();
+        double[] corners = new double[4];
+        for (int c = 0; c < 144; c++) {
+            int cellX = first[0] + c % 12;
+            int cellZ = first[1] + c / 12;
+            LitterChunk chunk = field.chunkAtCell(cellX, cellZ);
+            int leaves = field.count(cellX, cellZ);
+            for (int layer = 0; layer < leaves; layer++) {
+                field.pose(chunk, cellX, cellZ, layer, plain);
+                double base = chunk.base[LitterField.index(cellX, cellZ)];
+                sim.rememberBlocks(true);
+                for (int k = 0; k < 4; k++) {
+                    corners[k] = field.cornerHeight(cellX + (k & 1), cellZ + (k >> 1), base, base + leaves * LAYER);
+                }
+                field.pose(chunk, cellX, cellZ, layer, corners, fast);
+                sim.rememberBlocks(false);
+                helper.assertTrue(plain.x == fast.x && Math.abs(plain.y - fast.y) < 1.0E-6 && plain.z == fast.z
+                        && Math.abs(plain.pitch - fast.pitch) < 1.0E-4 && Math.abs(plain.roll - fast.roll) < 1.0E-4,
+                        "a leaf is drawn elsewhere with remembered blocks: " + (fast.y - plain.y));
+            }
+        }
+        // Nothing is remembered from one run to the next.
+        BlockPos at = helper.absolutePos(slab);
+        double x = at.getX() + 0.5;
+        double z = at.getZ() + 0.5;
+        sim.rememberBlocks(true);
+        helper.assertTrue(!Double.isNaN(sim.solidTop(x, at.getY() + 0.2, z)), "the slab is not solid");
+        sim.rememberBlocks(false);
+        helper.setBlock(slab, Blocks.AIR.defaultBlockState());
+        sim.rememberBlocks(true);
+        helper.assertTrue(Double.isNaN(sim.solidTop(x, at.getY() + 0.2, z)), "a removed block is still remembered");
+        sim.rememberBlocks(false);
         helper.succeed();
     }
 
