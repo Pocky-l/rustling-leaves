@@ -304,6 +304,14 @@ public final class LeafSimulation {
         terrain.level = level;
     }
 
+    /**
+     * Turn on around work that asks for many leaves of the litter at once while the level cannot change (building
+     * meshes), and off right after it: blocks and light are then looked up only once.
+     */
+    public void rememberBlocks(boolean on) {
+        terrain.remember(on);
+    }
+
     /** Packed light coordinates at a position (block light in bits 4..7, sky light in bits 20..23). */
     public int lightAt(double x, double y, double z) {
         return terrain.lightAt(x, y, z);
