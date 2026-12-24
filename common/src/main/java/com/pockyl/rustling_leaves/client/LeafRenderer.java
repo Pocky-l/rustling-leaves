@@ -1022,8 +1022,8 @@ final class LeafRenderer implements AutoCloseable {
             if (detailGround && n >= FOOT_SHADOW_MIN) {
                 markFootShadow(tile, lx, lz, base, top);
             }
-            double lowest = Math.min(Math.min(neighborTop(self + 1, base), neighborTop(self - 1, base)),
-                    Math.min(neighborTop(self + RING, base), neighborTop(self - RING, base)));
+            double lowest = Math.min(Math.min(neighborTop(self + 1, base, top), neighborTop(self - 1, base, top)),
+                    Math.min(neighborTop(self + RING, base, top), neighborTop(self - RING, base, top)));
             int side = Mth.clamp(Mth.ceil((top - lowest) / LitterField.LAYER), 0, MAX_SIDE_LAYERS);
             int light = simulation.lightAt((cellX + 0.5) * LitterField.CELL, top + 0.05, (cellZ + 0.5) * LitterField.CELL);
             int layers = topLayers;
@@ -1118,7 +1118,7 @@ final class LeafRenderer implements AutoCloseable {
                     continue;
                 }
                 int r = (lz + 1 + dz) * RING + lx + 1 + dx;
-                if (ringCount[r] > 0 && Math.abs(ringBase[r] - base) <= LitterField.SAME_LEVEL) {
+                if (ringCount[r] > 0 && LitterField.joined(base, top, ringBase[r], ringTop[r])) {
                     sum += (float) Mth.clamp((ringTop[r] - top) / 0.12, 0.0, 1.0);
                 }
             }
@@ -1350,7 +1350,7 @@ final class LeafRenderer implements AutoCloseable {
             int dz = side == 2 ? 1 : side == 3 ? -1 : 0;
             int r = self + dz * RING + dx;
             double ground;
-            if (ringCount[r] > 0 && Math.abs(ringBase[r] - base) <= LitterField.SAME_LEVEL) {
+            if (ringCount[r] > 0 && LitterField.joined(base, currentTop, ringBase[r], ringTop[r])) {
                 if (ringCount[r] >= BODY_MIN) {
                     continue;
                 }
@@ -1437,10 +1437,13 @@ final class LeafRenderer implements AutoCloseable {
             for (int dx = 0; dx < 2; dx++) {
                 int r = (cornerZ + dz) * RING + cornerX + dx;
                 double ground = ringCount[r] > 0 ? ringBase[r] : emptyGround(r, base);
-                if (Math.abs(ground - base) > LitterField.SAME_LEVEL) {
-                    // A step to another level (slab, stairs): the surface stays level instead of bending over it.
-                    sum += currentTop;
+                boolean step = Math.abs(ground - base) > LitterField.SAME_LEVEL;
+                if (step) {
                     cornerTop[c] = currentTop;
+                }
+                if (step && (ringCount[r] == 0 || !LitterField.joined(base, currentTop, ground, ringTop[r]))) {
+                    // An open step to another level (slab, stairs): the surface stays level instead of bending over it.
+                    sum += currentTop;
                 } else if (currentBody ? ringCount[r] >= BODY_MIN : ringCount[r] > 0) {
                     sum += ringTop[r];
                 } else {
@@ -1476,8 +1479,8 @@ final class LeafRenderer implements AutoCloseable {
     }
 
     /** Top of a neighboring stack for visibility; empty or unloaded neighbors show the ground at this cell's base. */
-    private double neighborTop(int r, double base) {
-        return ringCount[r] == 0 || Math.abs(ringBase[r] - base) > LitterField.SAME_LEVEL ? base : ringTop[r];
+    private double neighborTop(int r, double base, double top) {
+        return ringCount[r] > 0 && LitterField.joined(base, top, ringBase[r], ringTop[r]) ? ringTop[r] : base;
     }
 
     private void buildMoving(Vec3 cam, Vector3f look, float partialTick) {

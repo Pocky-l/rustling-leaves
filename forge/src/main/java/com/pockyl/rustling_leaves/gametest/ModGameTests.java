@@ -544,6 +544,29 @@ public final class ModGameTests {
         helper.succeed();
     }
 
+    @GameTest(template = "box", batch = "piles")
+    public static void pileSurfaceRunsOverABuriedSlab(GameTestHelper helper) {
+        floor(helper);
+        helper.setBlock(3, 1, 3, Blocks.STONE_SLAB.defaultBlockState().setValue(SlabBlock.TYPE, SlabType.BOTTOM));
+        LeafSimulation sim = simulation(helper, 64, LeafListener.NONE);
+        double slabTop = absoluteY(helper, 1.5);
+        double floorTop = absoluteY(helper, 1.0);
+        int[] onSlab = cellAt(helper, 3.1, 3.4);
+        for (int dz = -1; dz <= 0; dz++) {
+            for (int n = 0; n < 60; n++) {
+                sim.field().add(onSlab[0] - 1, onSlab[1] + dz, floorTop, 0x6A8F3A, 0, 0L, 0);
+            }
+            for (int n = 0; n < 20; n++) {
+                sim.field().add(onSlab[0], onSlab[1] + dz, slabTop, 0x6A8F3A, 0, 0L, 0);
+            }
+        }
+        double fromSlab = sim.field().cornerHeight(onSlab[0], onSlab[1], slabTop, slabTop + 20 * LAYER);
+        double fromFloor = sim.field().cornerHeight(onSlab[0], onSlab[1], floorTop, floorTop + 60 * LAYER);
+        helper.assertTrue(Math.abs(fromSlab - fromFloor) < 1.0E-5, "the surface breaks over the buried slab: " + (fromSlab - fromFloor));
+        helper.assertTrue(fromSlab > slabTop, "the slab sticks out of the pile: " + (fromSlab - slabTop));
+        helper.succeed();
+    }
+
     @GameTest(template = "box")
     public static void pileSlumpsToItsAngleOfRepose(GameTestHelper helper) {
         floor(helper);
@@ -567,6 +590,51 @@ public final class ModGameTests {
             }
         }
         helper.assertTrue(steepest <= LitterField.REPOSE + 2 * LAYER, "pile is too steep: " + steepest);
+        helper.succeed();
+    }
+
+    @GameTest(template = "box", batch = "piles")
+    public static void manySteepStacksAllSlump(GameTestHelper helper) {
+        floor(helper);
+        LeafSimulation sim = simulation(helper, 512, LeafListener.NONE);
+        steepStacks(sim, helper, true);
+        run(sim, helper, 200);
+        double steepest = steepest(sim, helper, 12);
+        helper.assertTrue(steepest <= LitterField.REPOSE + 2 * LAYER, "stacks were left standing too steep: " + steepest);
+        helper.succeed();
+    }
+
+    @GameTest(template = "box", batch = "piles")
+    public static void steepStacksSlumpWhenTheirChunkLoads(GameTestHelper helper) {
+        floor(helper);
+        LeafSimulation sim = simulation(helper, 512, LeafListener.NONE);
+        steepStacks(sim, helper, false);
+        for (LitterChunk chunk : List.copyOf(sim.field().chunks())) {
+            sim.field().put(chunk);
+        }
+        run(sim, helper, 200);
+        double steepest = steepest(sim, helper, 12);
+        helper.assertTrue(steepest <= LitterField.REPOSE + 2 * LAYER, "loaded stacks stand too steep: " + steepest);
+        helper.succeed();
+    }
+
+    @GameTest(template = "box", batch = "piles")
+    public static void pileSlidesIntoAHoleLeftByABlock(GameTestHelper helper) {
+        floor(helper);
+        LeafSimulation sim = simulation(helper, 512, LeafListener.NONE);
+        carpet(sim, helper, 2.5, 50);
+        BlockPos at = helper.absolutePos(new BlockPos(3, 1, 3));
+        helper.getLevel().setBlockAndUpdate(at, Blocks.STONE.defaultBlockState());
+        sim.setLevel(helper.getLevel());
+        sim.blockChanged(at);
+        run(sim, helper, 5);
+        int[] middle = cellAt(helper, 3.5, 3.5);
+        helper.assertTrue(sim.field().count(middle[0], middle[1]) == 0, "the block did not smother the litter");
+        helper.getLevel().setBlockAndUpdate(at, Blocks.AIR.defaultBlockState());
+        sim.blockChanged(at);
+        run(sim, helper, 200);
+        double steepest = steepest(sim, helper, 5);
+        helper.assertTrue(steepest <= LitterField.REPOSE + 2 * LAYER, "the walls of the hole stand too steep: " + steepest);
         helper.succeed();
     }
 
@@ -1717,6 +1785,37 @@ public final class ModGameTests {
     private static double surface(LeafSimulation sim, int cellX, int cellZ, double ground) {
         double top = sim.field().top(cellX, cellZ);
         return Double.isNaN(top) ? ground : top;
+    }
+
+    /** Tall and low stacks in turn, far steeper than leaves can lie. */
+    private static void steepStacks(LeafSimulation sim, GameTestHelper helper, boolean queue) {
+        int[] center = cellAt(helper, 3.5, 3.5);
+        double ground = absoluteY(helper, 1.0);
+        for (int dx = -6; dx <= 6; dx++) {
+            for (int dz = -6; dz <= 6; dz++) {
+                for (int n = (dx + dz & 1) == 0 ? 160 : 20; n > 0; n--) {
+                    sim.field().add(center[0] + dx, center[1] + dz, ground, 0x6A8F3A, 0, 0L, 0);
+                }
+                if (queue) {
+                    sim.field().queueRelax(center[0] + dx, center[1] + dz);
+                }
+            }
+        }
+    }
+
+    /** The highest step between neighboring cells of the floor, up to {@code reach} cells from its middle. */
+    private static double steepest(LeafSimulation sim, GameTestHelper helper, int reach) {
+        int[] center = cellAt(helper, 3.5, 3.5);
+        double ground = absoluteY(helper, 1.0);
+        double steepest = 0.0;
+        for (int dx = -reach; dx <= reach; dx++) {
+            for (int dz = -reach; dz <= reach; dz++) {
+                double self = surface(sim, center[0] + dx, center[1] + dz, ground);
+                steepest = Math.max(steepest, Math.abs(self - surface(sim, center[0] + dx + 1, center[1] + dz, ground)));
+                steepest = Math.max(steepest, Math.abs(self - surface(sim, center[0] + dx, center[1] + dz + 1, ground)));
+            }
+        }
+        return steepest;
     }
 
     /** Base height (relative to the test) of the only non-empty litter cell in the box. */

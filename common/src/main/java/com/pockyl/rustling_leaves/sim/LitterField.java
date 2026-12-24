@@ -1,7 +1,7 @@
 package com.pockyl.rustling_leaves.sim;
 
 import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
-import it.unimi.dsi.fastutil.longs.LongArrayFIFOQueue;
+import it.unimi.dsi.fastutil.longs.LongLinkedOpenHashSet;
 import net.minecraft.util.Mth;
 import net.minecraft.world.level.ChunkPos;
 
@@ -31,10 +31,13 @@ public final class LitterField {
     public static final float SURFACE_DROP = 1.2F * LAYER - 0.003F;
     /**
      * Cells whose ground differs by more than this lie on another level: a slab, a stair step, the edge of a block.
-     * The pile surface never blends across such a step (it stretched into a slanted sheet over slabs and stairs);
-     * small differences like a dirt path or a carpet next to a full block still blend smoothly.
+     * The pile surface does not blend across such a step (it stretched into a slanted sheet over slabs and stairs)
+     * unless leaves bury it (see {@link #joined}); small differences like a dirt path or a carpet next to a full block
+     * still blend smoothly.
      */
     public static final double SAME_LEVEL = 0.07;
+    /** Both stacks must reach this far above the higher ground to bury a step: a solid pile body on either side. */
+    private static final double BURIED = 0.15;
     private static final int RELAX_BUDGET = 6000;
     private static final int[] DX = {1, -1, 0, 0};
     private static final int[] DZ = {0, 0, 1, -1};
@@ -44,7 +47,8 @@ public final class LitterField {
     private final LeafSettings settings;
     private final Terrain terrain;
     private final Long2ObjectOpenHashMap<LitterChunk> chunks = new Long2ObjectOpenHashMap<>();
-    private final LongArrayFIFOQueue relaxQueue = new LongArrayFIFOQueue();
+    /** Cells that may stand too steep, in the order they came; what a tick does not get to waits for the next one. */
+    private final LongLinkedOpenHashSet relaxQueue = new LongLinkedOpenHashSet();
     private final double[] clear = new double[3];
     private final double[] slideTop = new double[8];
     private final double[] slideExcess = new double[8];
@@ -110,6 +114,10 @@ public final class LitterField {
     public void put(LitterChunk chunk) {
         last = null;
         chunks.put(ChunkPos.asLong(chunk.x, chunk.z), chunk);
+        // Stacks saved while they were still sliding go on doing so.
+        for (int i = 0; i < LitterChunk.AREA && chunk.total > 0; i++) {
+            queueRelax((chunk.x << 6) + (i & 63), (chunk.z << 6) + (i >> 6));
+        }
     }
 
     public LitterChunk remove(int chunkX, int chunkZ) {
@@ -383,20 +391,29 @@ public final class LitterField {
         return DZ[dir];
     }
 
+    /** Lets a cell slide with the next {@link #relax}, if its stack is high enough to slide at all. */
     public void queueRelax(int cellX, int cellZ) {
-        relaxQueue.enqueue(ChunkPos.asLong(cellX, cellZ));
+        LitterChunk chunk = chunkAtCell(cellX, cellZ);
+        if (chunk != null && canSlide(chunk.count[index(cellX, cellZ)])) {
+            relaxQueue.add(ChunkPos.asLong(cellX, cellZ));
+        }
+    }
+
+    /** Only the pile's own height can make it slide: thin litter rests on steps and block edges. */
+    private static boolean canSlide(int leaves) {
+        return leaves * LAYER > REPOSE + LAYER;
     }
 
     /**
      * Granular relaxation: a queued cell that stands higher above any of its eight neighbors than the angle of repose
      * allows sheds leaves to all of them, in proportion to how much each slope is too steep - piles settle into round
      * cones, fill hollows and bowls up to their rim and run over it. Over drop-offs leaves are handed to {@code spill}
-     * as particles.
+     * as particles. Each tick takes a limited number of steps; a big slide goes on over the next ticks.
      */
     void relax(Spill spill) {
         int budget = RELAX_BUDGET;
         while (!relaxQueue.isEmpty() && budget-- > 0) {
-            long key = relaxQueue.dequeueLong();
+            long key = relaxQueue.removeFirstLong();
             int cx = ChunkPos.getX(key);
             int cz = ChunkPos.getZ(key);
             LitterChunk chunk = chunkAtCell(cx, cz);
@@ -405,8 +422,7 @@ public final class LitterField {
             }
             int i = index(cx, cz);
             int n = chunk.count[i];
-            // Only the pile's own height can make it slide: thin litter rests on steps and block edges.
-            if (n * LAYER <= REPOSE + LAYER) {
+            if (!canSlide(n)) {
                 continue;
             }
             double top = chunk.base[i] + n * LAYER;
@@ -443,14 +459,18 @@ public final class LitterField {
                         moved = true;
                     }
                 }
-                relaxQueue.enqueue(ChunkPos.asLong(tx, tz));
+                queueRelax(tx, tz);
             }
             if (moved) {
-                relaxQueue.enqueue(key);
+                queueRelax(cx, cz);
+                // The stacks above may now stand too steep in their turn.
+                double lowered = chunk.base[i] + chunk.count[i] * LAYER;
+                for (int d = 0; d < 8; d++) {
+                    if (slideTop[d] - lowered > REPOSE) {
+                        queueRelax(cx + DX8[d], cz + DZ8[d]);
+                    }
+                }
             }
-        }
-        if (budget <= 0) {
-            relaxQueue.clear();
         }
     }
 
@@ -575,7 +595,7 @@ public final class LitterField {
     /**
      * Height of the pile surface at a cell corner, seen from a cell with ground {@code base} and stack top
      * {@code top}: the average of the four cells around it. Empty cells on the same level count as the ground (piles
-     * run down to it), cells on another level (see {@link #SAME_LEVEL}) as this cell's own top, so the surface stays
+     * run down to it), cells beyond an open step (see {@link #joined}) as this cell's own top, so the surface stays
      * level at a step instead of bending over it. Shared with the renderer's pile body.
      */
     public double cornerHeight(int cornerX, int cornerZ, double base, double top) {
@@ -588,12 +608,21 @@ public final class LitterField {
         return sum * 0.25;
     }
 
+    /**
+     * Whether two neighboring stacks share one surface: they lie on the same level, or both stand well above the step
+     * between them, so the pile runs over a buried slab or stair. Gives the same answer from both sides.
+     */
+    public static boolean joined(double base, double top, double otherBase, double otherTop) {
+        return Math.abs(otherBase - base) <= SAME_LEVEL || Math.min(top, otherTop) > Math.max(base, otherBase) + BURIED;
+    }
+
     /** What a neighboring cell adds to a surface corner (see {@link #cornerHeight}). */
     public double surfaceNeighbor(int cellX, int cellZ, double base, double top) {
         LitterChunk chunk = chunkAtCell(cellX, cellZ);
         int i = index(cellX, cellZ);
         if (chunk != null && chunk.count[i] > 0) {
-            return Math.abs(chunk.base[i] - base) > SAME_LEVEL ? top : chunk.base[i] + chunk.count[i] * LAYER;
+            double neighbor = chunk.base[i] + chunk.count[i] * LAYER;
+            return joined(base, top, chunk.base[i], neighbor) ? neighbor : top;
         }
         return Math.abs(groundAt(cellX, cellZ, base) - base) > SAME_LEVEL ? top : base;
     }
@@ -634,14 +663,12 @@ public final class LitterField {
             return self;
         }
         int i = index(cellX, cellZ);
-        if (Math.abs(chunk.base[i] - base) > SAME_LEVEL) {
+        double top = chunk.base[i] + chunk.count[i] * LAYER;
+        if (!joined(base, self, chunk.base[i], top)) {
             // Another level (a slab, a step): no slope towards it.
             return self;
         }
-        if (chunk.count[i] == 0) {
-            return base;
-        }
-        return chunk.base[i] + chunk.count[i] * LAYER;
+        return chunk.count[i] == 0 ? base : top;
     }
 
     private static float unit(long hash, int shift) {
